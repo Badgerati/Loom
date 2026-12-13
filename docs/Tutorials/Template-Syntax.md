@@ -92,6 +92,7 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 | Decimal | `3.14` | `[double]` |
 | Boolean | `true`, `false` | `[bool]` |
 | Null | `null` | `$null` |
+| Array | `[1, 2, 3]` | `[object[]]` |
 
 ```powershell
 '{{ "hello" }} {{ 42 }} {{ true }}' | Invoke-Loom
@@ -99,6 +100,24 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 ```
 
 Literals can only start a pipeline, or be used as arguments.
+
+### Arrays
+
+Each item in an array is an expression of its own, so it can be a literal, a variable, or a whole pipeline:
+
+```powershell
+'{{ [1, 2, var:count] | join(", ") }}' | Invoke-Loom -Variables @{ count = 3 }
+# 1, 2, 3
+```
+
+- Items must all be the same type, and can't be `null`. Values aren't converted, so `[1, 2.5]` throws; use `[1.0, 2.5]`.
+- Arrays can be nested, like `[[1, 2], [3]]`, and are never flattened.
+- Each level counts towards the [nesting depth](#nesting-depth).
+
+```powershell
+'{{ [1, "two"] }}' | Invoke-Loom
+# Array items must all be the same type: item 2 is [string], but item 1 is [int].
+```
 
 ## Pipelines
 

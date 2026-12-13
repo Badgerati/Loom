@@ -47,6 +47,14 @@ function ConvertTo-LoomResolver {
         return New-LoomResolverLiteral -Value $null
     }
 
+    # array literal - ie: [1, 2, var:count] - each item is an expression of its own, like an argument
+    if (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']') {
+        return @{
+            Type  = 'Array'
+            Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1))
+        }
+    }
+
     # check if an expression to be resolved
     if ($SubExpression -imatch '(?s)^((?<ns>\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
         $obj = @{
@@ -143,6 +151,21 @@ function Invoke-LoomResolver {
 
         # a literal can hold a collection, when a piped value becomes a function's first argument
         return , $Resolver.Value
+    }
+
+    # if it's an array literal, evaluate each item, and check they're all the same type
+    if ($Resolver.Type -ieq 'Array') {
+        if ($null -ne $Value) {
+            throw 'Cannot provide a value to an array literal.'
+        }
+
+        $items = [System.Collections.Generic.List[object]]::new()
+        foreach ($item in $Resolver.Items) {
+            $items.Add((Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata))
+        }
+
+        Assert-LoomArrayType -Items $items
+        return , $items.ToArray()
     }
 
     # invoke resolver action

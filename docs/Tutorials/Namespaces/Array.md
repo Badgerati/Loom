@@ -8,6 +8,13 @@ The examples use:
 $variables = @{ tags = @('web', 'api', 'prod') }
 ```
 
+Arrays can also be written in a template, as [array literals](../Template-Syntax.md#arrays):
+
+```powershell
+'{{ ["web", "api"] | foreach(each:value | upper) | join(", ") }}' | Invoke-Loom
+# WEB, API
+```
+
 ## Actions
 
 | Action | Description | Example | Result |

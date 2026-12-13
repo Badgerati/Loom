@@ -166,6 +166,97 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Array literals' {
+        BeforeAll {
+            $variables = @{ count = 3; name = 'john'; list = @(1, 2); other = @(3) }
+        }
+
+        It 'creates an array of literals' {
+            Invoke-Loom -Template '{{ [1, 2, 3] | join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
+        }
+
+        It 'returns a real array, even for one or no items' {
+            Invoke-Loom -Template '{{ [5] | is:array }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ [] | is:array }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ [] | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'allows expressions and pipelines as items' {
+            Invoke-Loom -Template '{{ [1, 2, var:count] | join(",") }}' -Variables $variables | Should-BeString -CaseSensitive '1,2,3'
+            Invoke-Loom -Template '{{ ["a", var:name | upper] | join(" ") }}' -Variables $variables | Should-BeString -CaseSensitive 'a JOHN'
+        }
+
+        It 'allows items of each type' -ForEach @(
+            @{ Template = '{{ ["a", "b"] | join }}'; Expected = 'a b' }
+            @{ Template = '{{ [1.5, 2.5] | join }}'; Expected = '1.5 2.5' }
+            @{ Template = '{{ [true, false] | join }}'; Expected = 'True False' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'works with array actions' {
+            Invoke-Loom -Template '{{ [1, 2] | contains(2) }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ ["a", "b"] | where(each:value | eq("b")) | join }}' | Should-BeString -CaseSensitive 'b'
+        }
+
+        It 'can be used as an argument' {
+            Invoke-Loom -Template '{{ coalesce(null, [1, 2]) | length }}' | Should-BeString -CaseSensitive '2'
+        }
+
+        It 'can use each:value inside a loop' {
+            Invoke-Loom -Template '{{ int:range(3) | foreach([each:value, 0] | join("-")) | join(",") }}' | Should-BeString -CaseSensitive '1-0,2-0,3-0'
+        }
+
+        It 'allows nested arrays, without flattening them' {
+            Invoke-Loom -Template '{{ [[1, 2], [3]] | length }}' | Should-BeString -CaseSensitive '2'
+            Invoke-Loom -Template '{{ [[1, 2], [3]] | get(0) | join("+") }}' | Should-BeString -CaseSensitive '1+2'
+            Invoke-Loom -Template '{{ [var:list, var:other] | get(1) | is:array }}' -Variables $variables | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'does not split on | , [ or ] inside strings' {
+            Invoke-Loom -Template '{{ ["a|b", "c,d", "]["] | join(";") }}' | Should-BeString -CaseSensitive 'a|b;c,d;]['
+        }
+
+        It 'ignores a trailing comma' {
+            Invoke-Loom -Template '{{ [1, 2,] | length }}' | Should-BeString -CaseSensitive '2'
+        }
+
+        It 'treats more than one bracketed group as text' {
+            Invoke-Loom -Template '{{ [1][2] }}' | Should-BeString -CaseSensitive '[1][2]'
+        }
+
+        It 'throws for items of different types: <Template>' -ForEach @(
+            @{ Template = '{{ [1, 2.5] }}'; Message = 'item 2 is `[double`], but item 1 is `[int`]' }
+            @{ Template = '{{ [1, "a"] }}'; Message = 'item 2 is `[string`], but item 1 is `[int`]' }
+            @{ Template = '{{ ["a", "b", true] }}'; Message = 'item 3 is `[bool`], but item 1 is `[string`]' }
+            @{ Template = '{{ [[1], 1] }}'; Message = 'item 2 is `[int`], but item 1 is `[array`]' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array items must all be the same type: $($Message)."
+        }
+
+        It 'throws for null items: <Template>' -ForEach @(
+            @{ Template = '{{ [1, null] }}' }
+            @{ Template = '{{ [1, var:missing] }}' }
+            @{ Template = '{{ [1, , 3] }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item 2 is null, but array items can't be null."
+        }
+
+        It 'throws for a piped value' {
+            { Invoke-Loom -Template '{{ "a" | [1] }}' } | Should-Throw -ExceptionMessage 'Cannot provide a value to an array literal.'
+        }
+
+        It 'counts towards the nesting depth' {
+            Invoke-Loom -Template '{{ [[1]] | length }}' -Depth 2 | Should-BeString -CaseSensitive '1'
+            { Invoke-Loom -Template '{{ [[1]] }}' -Depth 1 } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 1.'
+        }
+
+        It 'applies access rules to the actions inside' {
+            $context = New-LoomContext | Deny-LoomNamespace -Namespace 'env' -PassThru
+            { Invoke-Loom -Template '{{ [env:PATH] }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:PATH' is not allowed."
+        }
+    }
+
     Context 'Literals' {
         It 'outputs a <Name> literal' -ForEach @(
             @{ Name = 'single-quoted string'; Template = "{{ 'hello world' }}"; Expected = 'hello world' }

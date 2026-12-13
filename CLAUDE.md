@@ -14,7 +14,7 @@ Statements within the template using `namespace:func` or `namespace:func(..)` - 
 - `src/Loom.psm1`: dot-sources `src/Private/*.ps1`, then `src/Public/*.ps1`, and exports any public Functions and/or Aliases.
 - `src/Public/`: exported functions. `src/Private/`: internal helpers.
 - `src/Private/Template.ps1`: splits a template into `Text` and `Expression` tokens. It scans for the `}}` that closes a block, skipping any inside strings (falling back to the first `}}` for an unclosed quote, such as `{{ don't }}`), and applies trim markers.
-- `src/Private/Ast.ps1`, `src/Private/Resolvers.ps1`: split an expression on top-level `|` into a pipeline, parse each stage into a `Literal` or `Resolver`, and invoke actions. All splitting (`;` statements, `|` pipelines, `,` arguments) goes through `Split-LoomExpression -Separator`, which ignores separators inside strings and brackets; don't write another scanner.
+- `src/Private/Ast.ps1`, `src/Private/Resolvers.ps1`: split an expression on top-level `|` into a pipeline, parse each stage into a `Literal` or `Resolver`, and invoke actions. All splitting (`;` statements, `|` pipelines, `,` arguments) goes through `Split-LoomExpression -Separator`, which ignores separators inside strings and `()`/`[]` brackets; don't write another scanner.
 - `src/Private/Actions/<Namespace>.ps1`: the inbuilt actions, one file per namespace.
 - `examples/`: runnable, commented example scripts, each importing `src/Loom.psd1` relative to `$PSScriptRoot`. Their template and `.loom` files live in `examples/files/`, and must stay ASCII, because Windows PowerShell 5.1 reads UTF-8 files without a BOM as ANSI. Examples print their output rather than writing files.
 - `tests/unit/`: Pester 6 unit tests, one `<Name>.Tests.ps1` per `src/Public/<Name>.ps1` file. Static fixture files live in `tests/unit/fixtures/`.
@@ -50,7 +50,7 @@ Statements within the template using `namespace:func` or `namespace:func(..)` - 
 
 ## Expression engine
 
-- **Literals:** `'text'` or `"text"`, integers (`12`, `-3`) as `[int]`, decimals (`3.14`) as `[double]`, and `true`, `false` and `null` (case-insensitive). Anything that doesn't parse as a literal or a resolver is treated as a raw string literal.
+- **Literals:** `'text'` or `"text"`, integers (`12`, `-3`) as `[int]`, decimals (`3.14`) as `[double]`, and `true`, `false` and `null` (case-insensitive). Arrays are `[item, ...]`: each item is a full pipeline (parsed like an argument, so it counts as a nesting level), evaluated in `Invoke-LoomResolver` (`Type = 'Array'`), and checked by `Assert-LoomArrayType` - no `$null` items, and every item the same `Get-LoomTypeName` category (`string`, `int`, `double`, `bool`, `array`, `dict`, else the .NET type); `int` and `double` don't mix. Nested arrays are allowed and never flattened. Anything that doesn't parse as a literal or a resolver is treated as a raw string literal.
 - **Resolvers:** `ns:name` or `ns:name(arg, ...)`. Without `ns:`, the context's default namespace (`loom`) is used. Each argument can be a full pipeline of its own.
 - **Pipelines:** each stage's output is passed to the next stage. A literal can only appear at the start of a pipeline.
 - **Multiple expressions:** a `{{ }}` block can hold several expressions separated by top-level `;` (optional, a trailing `;` and empty expressions are ignored). `Invoke-Loom` renders each with its own fresh pipeline and joins their string results with nothing between; `$null` results (such as `var("x")`) output nothing. Variables persist across expressions and blocks.

@@ -50,7 +50,7 @@ function Split-LoomExpression {
     }
 
     # split on the separator - such as "|" for pipelines, "," for arguments, or ";" for statements - but only at the
-    # top level: never inside a string, or inside brackets
+    # top level: never inside a string, or inside brackets - "()" for arguments or "[]" for arrays
     $parts = [System.Collections.Generic.List[string]]::new()
     $current = [System.Text.StringBuilder]::new()
 
@@ -71,10 +71,10 @@ function Split-LoomExpression {
 
         # outside of strings, track brackets and split on the separator at the top level
         if (!$isEscaped -and ($null -eq $quote)) {
-            if ($char -eq '(') {
+            if (($char -eq '(') -or ($char -eq '[')) {
                 $depth++
             }
-            elseif ($char -eq ')') {
+            elseif (($char -eq ')') -or ($char -eq ']')) {
                 $depth--
             }
             elseif (($char -eq $Separator) -and ($depth -eq 0)) {
@@ -95,4 +95,59 @@ function Split-LoomExpression {
     }
 
     return $parts.ToArray()
+}
+
+function Test-LoomEnclosed {
+    param(
+        [Parameter()]
+        [string]
+        $Expression,
+
+        [Parameter(Mandatory = $true)]
+        [char]
+        $Open,
+
+        [Parameter(Mandatory = $true)]
+        [char]
+        $Close
+    )
+
+    # is the whole expression one bracketed group - so "[1, 2]" is, but "[1][2]" isn't - ignoring brackets in strings
+    if (($Expression.Length -lt 2) -or ($Expression[0] -ne $Open) -or ($Expression[$Expression.Length - 1] -ne $Close)) {
+        return $false
+    }
+
+    $depth = 0
+    $quote = $null
+    $isEscaped = $false
+
+    for ($i = 0; $i -lt $Expression.Length; $i++) {
+        $char = $Expression[$i]
+
+        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+            if ($null -eq $quote) {
+                $quote = $char
+            }
+            elseif ($char -eq $quote) {
+                $quote = $null
+            }
+        }
+        elseif ($null -eq $quote) {
+            if ($char -eq $Open) {
+                $depth++
+            }
+            elseif ($char -eq $Close) {
+                $depth--
+
+                # the opening bracket closed before the end, so there's more than one group
+                if (($depth -eq 0) -and ($i -lt $Expression.Length - 1)) {
+                    return $false
+                }
+            }
+        }
+
+        $isEscaped = ($char -eq '\')
+    }
+
+    return ($depth -eq 0)
 }
