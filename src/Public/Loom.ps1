@@ -5,13 +5,18 @@ Expands a Loom template.
 .DESCRIPTION
 Expands a template string or file. Text outside "{{" and "}}" is returned unchanged. Each expression inside "{{ }}"
 is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
-is converted to a string in the output.
+is converted to a string in the output. A block can hold several expressions separated by ";", and their results
+are joined with nothing between them.
+
+With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
+one "{{ }}" block.
 
 .PARAMETER Template
 The template string to expand. Can be piped in.
 
 .PARAMETER Path
-The path to a file containing the template to expand.
+The path to a file containing the template to expand. A file ending in ".loom" is treated as a script, unless
+AsScript is set to $false.
 
 .PARAMETER Variables
 A hashtable of variables to expose to the template through the "var" namespace. When a Context is also supplied,
@@ -60,6 +65,11 @@ plus at most one line break. "Space" removes only spaces and tabs. The default i
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER AsScript
+Treats the whole template as expressions, as if it were all inside one "{{ }}" block, without needing "{{" and "}}".
+Expressions are separated by ";", and their results are joined with nothing between them. This is set
+automatically for a path ending in ".loom"; use -AsScript:$false to expand such a file as a normal template.
+
 .EXAMPLE
 'Hello, {{ var:name | default("stranger") }}!' | Invoke-Loom
 
@@ -68,6 +78,12 @@ itself is not changed.
 
 .EXAMPLE
 Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './output.json'
+
+.EXAMPLE
+'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
+
+.EXAMPLE
+Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 #>
 function Invoke-Loom {
     [CmdletBinding()]
@@ -121,12 +137,19 @@ function Invoke-Loom {
         [Parameter()]
         [ValidateSet('All', 'Line', 'Space')]
         [string]
-        $TrimMode = 'All'
+        $TrimMode = 'All',
+
+        [switch]
+        $AsScript
     )
 
-    # retrieve template from file if a path is provided
+    # retrieve template from file if a path is provided - a ".loom" file is a script, unless -AsScript says otherwise
     if ($PSCmdlet.ParameterSetName -ieq 'File') {
         $Template = Get-Content -Path $Path -Raw -Force -ErrorAction Stop
+
+        if (!$PSBoundParameters.ContainsKey('AsScript') -and ([System.IO.Path]::GetExtension($Path) -ieq '.loom')) {
+            $AsScript = $true
+        }
     }
 
     # if no template, return empty
@@ -183,21 +206,30 @@ function Invoke-Loom {
         }
     }
 
-    # tokenise, parse, and render the template - trim markers are applied while tokenising
-    $output = ConvertFrom-LoomTemplate -Template $Template -TrimMode $Context.Defaults.TrimMode | ForEach-Object {
+    # tokenise the template - a script is all expressions, so it's one block. trim markers are applied while tokenising
+    if ($AsScript) {
+        $tokens = @(@{ Type = 'Expression'; Value = $Template })
+    }
+    else {
+        $tokens = @(ConvertFrom-LoomTemplate -Template $Template -TrimMode $Context.Defaults.TrimMode)
+    }
+
+    # parse and render each token
+    $output = foreach ($token in $tokens) {
         # if the token is text, return value as-is
-        if ($_.Type -ieq 'Text') {
-            $_.Value
+        if ($token.Type -ieq 'Text') {
+            $token.Value
+            continue
         }
 
-        # an empty expression, such as "{{ }}" or "{{- -}}", outputs nothing
-        elseif ([string]::IsNullOrWhiteSpace($_.Value)) {
-            return
-        }
+        # otherwise, the block holds one or more expressions split by ";" - convert each to an AST and invoke it to
+        # get its value. empty expressions, such as in "{{ }}" or after a trailing ";", output nothing
+        foreach ($expression in @(Split-LoomExpression -Expression $token.Value -Separator ';')) {
+            if ([string]::IsNullOrWhiteSpace($expression)) {
+                continue
+            }
 
-        # otherwise, convert the expression to an AST and invoke it to get the value
-        else {
-            $ast = ConvertTo-LoomAst -Expression $_.Value -MaxDepth $Context.Defaults.Depth
+            $ast = ConvertTo-LoomAst -Expression $expression -MaxDepth $Context.Defaults.Depth
             ConvertTo-LoomString -Value (Invoke-LoomAst -Ast $ast -Context $Context)
         }
     }

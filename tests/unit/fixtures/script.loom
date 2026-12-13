@@ -1,0 +1,5 @@
+var:items | length | var("count");
+"Items: ";
+var:count;
+string:newline;
+var:items | join(", ") | upper;

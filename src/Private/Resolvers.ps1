@@ -101,78 +101,12 @@ function Split-LoomResolverArgument {
         return @()
     }
 
-    # split on ",", but keep track of depth - to avoid brackets and strings
+    # split on "," at the top level, then convert each argument to its own pipeline of resolvers
     $_args = @()
-    $currentArg = [string]::Empty
 
-    $Bracket = @{
-        Depth = 0
-    }
-
-    $String = @{
-        Inside   = $false
-        OpenChar = $null
-    }
-
-    $isEscaped = $false
-
-    # process each character in the expression
-    foreach ($char in $Arguments.ToCharArray()) {
-        $found = $false
-
-        # are we in a string?
-        if (!$isEscaped -and ($char -in "'", '"')) {
-            if (!$String.Inside) {
-                # starting a new string
-                $String.OpenChar = $char
-                $String.Inside = $true
-            }
-            elseif ($char -eq $String.OpenChar) {
-                # closing the current string
-                $String.OpenChar = $null
-                $String.Inside = $false
-            }
-        }
-
-        # handle sub-argument brackets
-        if (!$isEscaped -and !$String.Inside) {
-            switch ($char) {
-                '(' { $Bracket.Depth++ }
-                ')' { $Bracket.Depth-- }
-                ',' {
-                    if ($Bracket.Depth -eq 0) {
-                        # we've hit an argument separator at the root level - split here
-                        # and then recursively split the argument on pipelines to handle nested resolvers
-                        $_args += @{
-                            Ast = Split-LoomAstPipeline -Expression $currentArg.Trim() | ForEach-Object {
-                                ConvertTo-LoomResolver -SubExpression $_ -MaxDepth $MaxDepth -Level $Level
-                            }
-                        }
-
-                        $currentArg = [string]::Empty
-                        $found = $true
-                    }
-                }
-            }
-
-            if ($found) {
-                continue
-            }
-        }
-
-        # add current char to the current argument
-        $currentArg += $char
-
-        # is escape char?
-        $isEscaped = $char -eq '\'
-    }
-
-    # add the final argument
-    if (![string]::IsNullOrWhiteSpace($currentArg)) {
+    foreach ($argument in @(Split-LoomExpression -Expression $Arguments -Separator ',')) {
         $_args += @{
-            Ast = Split-LoomAstPipeline -Expression $currentArg.Trim() | ForEach-Object {
-                ConvertTo-LoomResolver -SubExpression $_ -MaxDepth $MaxDepth -Level $Level
-            }
+            Ast = ConvertTo-LoomAst -Expression $argument -MaxDepth $MaxDepth -Level $Level
         }
     }
 

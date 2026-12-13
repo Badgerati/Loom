@@ -1,0 +1,18 @@
+var:items | length | var("count");
+var:items | where(each:value | dict:get("qty") | gt(1)) | length | var("multi");
+
+"Order #";
+var:order;
+string:newline;
+
+"Items: ";
+var:count;
+var:multi | gt(0) | ternary(" (some with more than one)", "");
+string:newline;
+
+"Names: ";
+var:items | foreach(each:value | dict:get("name")) | join(", ");
+string:newline;
+
+"Shipping: ";
+var:member | default(false) | ternary("free", "standard");

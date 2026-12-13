@@ -77,6 +77,30 @@ function Register-LoomActionStringFunction {
 
         return [string]::new($letters)
     }
+
+    Register-LoomAction @Parameters -Name 'newline' -ScriptBlock {
+        if ($Loom.Arguments.Count -gt 1) {
+            throw "The 'string:newline' action only accepts a single argument."
+        }
+
+        # one line break by default, or a number of them
+        $count = 1
+        if ($Loom.Arguments.Count -eq 1) {
+            $count = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+            if ($count -isnot [int]) {
+                throw "The 'string:newline' action argument must evaluate to an integer."
+            }
+        }
+
+        if ($count -lt 0) {
+            throw "The 'string:newline' action argument must be zero or more."
+        }
+
+        # the platform's line break, the same as arrays use when they're output
+        $newline = [System.Environment]::NewLine
+        Assert-LoomSizeLimit -Size ([double]$newline.Length * $count) -Context $Loom.Context -Kind String -ActionName 'string:newline'
+        return ($newline * $count)
+    }
 }
 
 function Register-LoomActionStringFilter {

@@ -76,6 +76,7 @@ nav:
       - Logic: Tutorials/Logic.md
       - Loops: Tutorials/Loops.md
       - Template Files: Tutorials/Template-Files.md
+      - Scripts: Tutorials/Scripts.md
       - Custom Actions: Tutorials/Custom-Actions.md
       - Security: Tutorials/Security.md
       - Namespaces:

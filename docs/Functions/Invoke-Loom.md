@@ -9,14 +9,16 @@ Expands a Loom template.
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [-AsScript]
+ [<CommonParameters>]
 ```
 
 ### File
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [-AsScript]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -25,6 +27,11 @@ Text outside "{{" and "}}" is returned unchanged.
 Each expression inside "{{ }}"
 is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
 is converted to a string in the output.
+A block can hold several expressions separated by ";", and their results
+are joined with nothing between them.
+
+With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
+one "{{ }}" block.
 
 ## EXAMPLES
 
@@ -41,6 +48,16 @@ is converted to a string in the output.
 ### EXAMPLE 3
 ```powershell
 Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './output.json'
+```
+
+### EXAMPLE 4
+```powershell
+'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
+```
+
+### EXAMPLE 5
+```powershell
+Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 ```
 
 ## PARAMETERS
@@ -63,6 +80,8 @@ Accept wildcard characters: False
 
 ### -Path
 The path to a file containing the template to expand.
+A file ending in ".loom" is treated as a script, unless
+AsScript is set to $false.
 
 ```yaml
 Type: String
@@ -250,6 +269,24 @@ Aliases:
 Required: False
 Position: Named
 Default value: All
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AsScript
+Treats the whole template as expressions, as if it were all inside one "{{ }}" block, without needing "{{" and "}}".
+Expressions are separated by ";", and their results are joined with nothing between them.
+This is set
+automatically for a path ending in ".loom"; use -AsScript:$false to expand such a file as a normal template.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

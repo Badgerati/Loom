@@ -10,38 +10,56 @@ function ConvertFrom-LoomTemplate {
         $TrimMode = 'All'
     )
 
-    # define the regex pattern for matching tokens - ie anything between {{ and }}
-    $pattern = '\{\{(?<trim_left>\-?)\s*(?<expr>.*?)\s*(?<trim_right>\-?)\}\}'
-
-    # find all expression tokens in the template
-    $exprTokens = [regex]::Matches($Template, $pattern, [System.Text.RegularExpressions.RegexOptions]::Singleline)
-
     # keep track of the current position in the template
     $currentIndex = 0
     $tokens = [System.Collections.Generic.List[hashtable]]::new()
 
-    foreach ($exprToken in $exprTokens) {
-        # if there's text before the token, emit it as a Text token
-        if ($exprToken.Index -gt $currentIndex) {
+    while ($currentIndex -lt $Template.Length) {
+        # find the next "{{", if there isn't one the rest is text
+        $start = $Template.IndexOf('{{', $currentIndex, [System.StringComparison]::Ordinal)
+        if ($start -lt 0) {
+            break
+        }
+
+        # find its "}}", if there isn't one the rest is text
+        $end = Find-LoomTemplateBlockEnd -Template $Template -Start ($start + 2)
+        if ($end -lt 0) {
+            break
+        }
+
+        # if there's text before the block, emit it as a Text token
+        if ($start -gt $currentIndex) {
             $tokens.Add(@{
                     Type  = 'Text'
-                    Value = $Template.Substring($currentIndex, $exprToken.Index - $currentIndex)
+                    Value = $Template.Substring($currentIndex, $start - $currentIndex)
                 })
         }
 
-        # emit the token as an Expression token
-        #TODO: find terminator and split into further expressions
+        # a "-" touching either brace is a trim marker
+        $expression = $Template.Substring($start + 2, $end - $start - 2)
+
+        $trimLeft = $expression.StartsWith('-')
+        if ($trimLeft) {
+            $expression = $expression.Substring(1)
+        }
+
+        $trimRight = $expression.EndsWith('-')
+        if ($trimRight) {
+            $expression = $expression.Substring(0, $expression.Length - 1)
+        }
+
+        # emit the block as an Expression token - it can hold several expressions, split on ";" when it's rendered
         $tokens.Add(@{
                 Type  = 'Expression'
-                Value = $exprToken.Groups['expr'].Value.Trim()
+                Value = $expression.Trim()
                 Trim  = @{
-                    Left  = ![string]::IsNullOrEmpty($exprToken.Groups['trim_left'].Value)
-                    Right = ![string]::IsNullOrEmpty($exprToken.Groups['trim_right'].Value)
+                    Left  = $trimLeft
+                    Right = $trimRight
                 }
             })
 
-        # update the current index to after the matched token
-        $currentIndex = $exprToken.Index + $exprToken.Length
+        # move to after the block's "}}"
+        $currentIndex = $end + 2
     }
 
     # if there's remaining text after the last token, emit it as a Text token
@@ -77,6 +95,44 @@ function ConvertFrom-LoomTemplate {
 
         $token
     }
+}
+
+function Find-LoomTemplateBlockEnd {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Template,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Start
+    )
+
+    # find the "}}" that closes a block, skipping any inside a string - so "{{ '}}' }}" closes at the last "}}"
+    $quote = $null
+    $isEscaped = $false
+
+    for ($i = $Start; $i -lt $Template.Length; $i++) {
+        $char = $Template[$i]
+
+        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+            if ($null -eq $quote) {
+                $quote = $char
+            }
+            elseif ($char -eq $quote) {
+                $quote = $null
+            }
+        }
+        elseif (($null -eq $quote) -and ($char -eq '}') -and ($i + 1 -lt $Template.Length) -and ($Template[$i + 1] -eq '}')) {
+            return $i
+        }
+
+        $isEscaped = ($char -eq '\')
+    }
+
+    # a string that's never closed, such as the apostrophe in "{{ don't }}", would hide every "}}" - so fall back to
+    # the first one
+    return $Template.IndexOf('}}', $Start, [System.StringComparison]::Ordinal)
 }
 
 function Remove-LoomTemplateWhitespace {

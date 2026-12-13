@@ -13,10 +13,10 @@ Statements within the template using `namespace:func` or `namespace:func(..)` - 
 - `src/Loom.psd1`: module manifest. Public Functions and Aliases are exported explicitly in `FunctionsToExport` and `AliasesToExport` (no wildcards).
 - `src/Loom.psm1`: dot-sources `src/Private/*.ps1`, then `src/Public/*.ps1`, and exports any public Functions and/or Aliases.
 - `src/Public/`: exported functions. `src/Private/`: internal helpers.
-- `src/Private/Template.ps1`: splits a template into `Text` and `Expression` tokens.
-- `src/Private/Ast.ps1`, `src/Private/Resolvers.ps1`: split an expression on top-level `|` into a pipeline, parse each stage into a `Literal` or `Resolver`, and invoke actions.
+- `src/Private/Template.ps1`: splits a template into `Text` and `Expression` tokens. It scans for the `}}` that closes a block, skipping any inside strings (falling back to the first `}}` for an unclosed quote, such as `{{ don't }}`), and applies trim markers.
+- `src/Private/Ast.ps1`, `src/Private/Resolvers.ps1`: split an expression on top-level `|` into a pipeline, parse each stage into a `Literal` or `Resolver`, and invoke actions. All splitting (`;` statements, `|` pipelines, `,` arguments) goes through `Split-LoomExpression -Separator`, which ignores separators inside strings and brackets; don't write another scanner.
 - `src/Private/Actions/<Namespace>.ps1`: the inbuilt actions, one file per namespace.
-- `examples/`: runnable, commented example scripts, each importing `src/Loom.psd1` relative to `$PSScriptRoot`. Their template files live in `examples/files/`, and must stay ASCII, because Windows PowerShell 5.1 reads UTF-8 files without a BOM as ANSI. Examples print their output rather than writing files.
+- `examples/`: runnable, commented example scripts, each importing `src/Loom.psd1` relative to `$PSScriptRoot`. Their template and `.loom` files live in `examples/files/`, and must stay ASCII, because Windows PowerShell 5.1 reads UTF-8 files without a BOM as ANSI. Examples print their output rather than writing files.
 - `tests/unit/`: Pester 6 unit tests, one `<Name>.Tests.ps1` per `src/Public/<Name>.ps1` file. Static fixture files live in `tests/unit/fixtures/`.
 - `tests/compliance/Contract.Tests.ps1`: checks that the manifest exports match `src/Public`, function verbs are approved in 5.1, there are no duplicate function names, and public functions have complete comment-based help above the `function` keyword.
 - `.build.ps1`: InvokeBuild build script. `TestDeps` installs the expected Pester version (`$PesterVersion`) for the current user if it is missing. `Test` (also the default) runs `TestDeps`, then the Pester tests, and fails the build if any test, block or container fails. `DocsHelp` regenerates `docs/Functions/` with platyPS (`$PlatyPSVersion`), and `Docs` runs `DocsHelp` and then `mkdocs build`.
@@ -53,6 +53,8 @@ Statements within the template using `namespace:func` or `namespace:func(..)` - 
 - **Literals:** `'text'` or `"text"`, integers (`12`, `-3`) as `[int]`, decimals (`3.14`) as `[double]`, and `true`, `false` and `null` (case-insensitive). Anything that doesn't parse as a literal or a resolver is treated as a raw string literal.
 - **Resolvers:** `ns:name` or `ns:name(arg, ...)`. Without `ns:`, the context's default namespace (`loom`) is used. Each argument can be a full pipeline of its own.
 - **Pipelines:** each stage's output is passed to the next stage. A literal can only appear at the start of a pipeline.
+- **Multiple expressions:** a `{{ }}` block can hold several expressions separated by top-level `;` (optional, a trailing `;` and empty expressions are ignored). `Invoke-Loom` renders each with its own fresh pipeline and joins their string results with nothing between; `$null` results (such as `var("x")`) output nothing. Variables persist across expressions and blocks.
+- **Scripts:** `Invoke-Loom -AsScript`, or a `-Path` ending in `.loom` (unless `-AsScript:$false`), treats the whole template as one block: no `{{ }}`, no trim markers. `string:newline` (the platform's line break, optional count) adds line breaks, since Loom strings have no escape sequences.
 - **Action types:** each action is registered as one of:
   - `Property`: only at the start of a pipeline, with no arguments (for example `var:name`, `env:PATH`, `each:value`).
   - `Function`: when piped, the piped value becomes the first argument (`10 | string:random` is the same as `string:random(10)`).

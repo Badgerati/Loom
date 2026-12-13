@@ -376,6 +376,146 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Multiple expressions' {
+        It 'joins the results of expressions separated by ;' {
+            Invoke-Loom -Template '{{ "a"; "b"; "c" }}' | Should-BeString -CaseSensitive 'abc'
+        }
+
+        It 'outputs nothing for expressions that return null, such as setting a variable' {
+            Invoke-Loom -Template '{{ var:items | length | var("count"); "Items: "; var:count }}' -Variables @{ items = @(1, 2, 3) } | Should-BeString -CaseSensitive 'Items: 3'
+        }
+
+        It 'shares variables with later blocks' {
+            Invoke-Loom -Template '{{ "John" | var("name"); }}Hello, {{ var:name }}!' | Should-BeString -CaseSensitive 'Hello, John!'
+        }
+
+        It 'ignores a trailing ; and empty expressions' {
+            Invoke-Loom -Template '{{ "a"; }}' | Should-BeString -CaseSensitive 'a'
+            Invoke-Loom -Template '{{ "a";; ; "b" }}' | Should-BeString -CaseSensitive 'ab'
+            Invoke-Loom -Template 'x{{ ; }}y' | Should-BeString -CaseSensitive 'xy'
+        }
+
+        It 'does not split on ; inside strings' {
+            Invoke-Loom -Template '{{ "a;b" | upper }}' | Should-BeString -CaseSensitive 'A;B'
+            Invoke-Loom -Template "{{ 'a;b' | upper }}" | Should-BeString -CaseSensitive 'A;B'
+        }
+
+        It 'does not split on ; inside brackets' {
+            Invoke-Loom -Template '{{ "a" | str:append(";") | str:append(";b") }}' | Should-BeString -CaseSensitive 'a;;b'
+        }
+
+        It 'allows expressions on separate lines' {
+            Invoke-Loom -Template "{{`n    `"a`" | upper;`n    `"b`";`n}}" | Should-BeString -CaseSensitive 'Ab'
+        }
+
+        It 'starts a fresh pipeline for each expression' {
+            Invoke-Loom -Template '{{ int:range(2) | foreach(each:value); "|"; int:range(3) | foreach(each:index) | join(",") }}' | Should-BeString -CaseSensitive "1$([System.Environment]::NewLine)2|0,1,2"
+        }
+
+        It 'applies the depth limit to each expression' {
+            Invoke-Loom -Template '{{ upper("a"); lower("B") }}' -Depth 1 | Should-BeString -CaseSensitive 'Ab'
+        }
+
+        It 'trims around a block of several expressions' {
+            Invoke-Loom -Template "x`n{{- `"a`"; `"b`" -}}`ny" | Should-BeString -CaseSensitive 'xaby'
+        }
+    }
+
+    Context 'Blocks' {
+        It 'does not end a block at }} inside a string' {
+            Invoke-Loom -Template "{{ '}}' }}" | Should-BeString -CaseSensitive '}}'
+            Invoke-Loom -Template '{{ "}}" | length }} after' | Should-BeString -CaseSensitive '2 after'
+        }
+
+        It 'does not start a block at {{ inside a string' {
+            Invoke-Loom -Template '{{ "{{" }}' | Should-BeString -CaseSensitive '{{'
+        }
+
+        It 'handles escaped quotes inside a string' {
+            Invoke-Loom -Template '{{ "a\"}}" | length }}' | Should-BeString -CaseSensitive '5'
+        }
+
+        It 'still closes a block with an unmatched quote, such as an apostrophe' {
+            Invoke-Loom -Template "{{ don't }} after" | Should-BeString -CaseSensitive "don't after"
+        }
+
+        It 'leaves a block with no closing }} as text' {
+            Invoke-Loom -Template 'a {{ "b"' | Should-BeString -CaseSensitive 'a {{ "b"'
+        }
+
+        It 'keeps empty arguments' {
+            Invoke-Loom -Template '{{ coalesce(null,, "z") }}' | Should-BeString -CaseSensitive 'z'
+        }
+    }
+
+    Context 'Scripts' {
+        It 'treats the whole template as expressions with -AsScript' {
+            Invoke-Loom -Template '"a"; "b" | upper; ' -AsScript | Should-BeString -CaseSensitive 'aB'
+        }
+
+        It 'runs a .loom file as a script' {
+            $expected = "Items: 3$([System.Environment]::NewLine)A, B, C"
+            Invoke-Loom -Path (Join-Path $fixtures 'script.loom') -Variables @{ items = @('a', 'b', 'c') } | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'expands a .loom file as a template with -AsScript:$false' {
+            $path = Join-Path $fixtures 'script.loom'
+            Invoke-Loom -Path $path -AsScript:$false | Should-BeString -CaseSensitive (Get-Content -Path $path -Raw)
+        }
+
+        It 'runs any file as a script with -AsScript' {
+            Invoke-Loom -Path (Join-Path $fixtures 'script.txt') -AsScript | Should-BeString -CaseSensitive 'aB'
+        }
+
+        It 'expands other files as templates by default' {
+            $path = Join-Path $fixtures 'script.txt'
+            Invoke-Loom -Path $path | Should-BeString -CaseSensitive (Get-Content -Path $path -Raw)
+        }
+
+        It 'does not apply trim markers or braces in a script' {
+            Invoke-Loom -Template '"{{- a -}}"' -AsScript | Should-BeString -CaseSensitive '{{- a -}}'
+        }
+
+        It 'returns an empty string for an empty script' {
+            Invoke-Loom -Template ' ; ' -AsScript | Should-BeEmptyString
+        }
+    }
+
+    Context 'Newlines' {
+        BeforeAll {
+            $newline = [System.Environment]::NewLine
+        }
+
+        It 'returns one line break by default' {
+            Invoke-Loom -Template '{{ string:newline }}' | Should-BeString -CaseSensitive $newline
+        }
+
+        It 'returns a number of line breaks' {
+            Invoke-Loom -Template '{{ str:newline(3) }}' | Should-BeString -CaseSensitive ($newline * 3)
+            Invoke-Loom -Template '{{ 2 | str:newline }}' | Should-BeString -CaseSensitive ($newline * 2)
+        }
+
+        It 'returns an empty string for zero' {
+            Invoke-Loom -Template '{{ str:newline(0) }}' | Should-BeEmptyString
+        }
+
+        It 'throws for a negative count' {
+            { Invoke-Loom -Template '{{ str:newline(-1) }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument must be zero or more."
+        }
+
+        It 'throws for a count that is not an integer' {
+            { Invoke-Loom -Template '{{ str:newline("2") }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument must evaluate to an integer."
+        }
+
+        It 'throws for more than one argument' {
+            { Invoke-Loom -Template '{{ str:newline(1, 2) }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action only accepts a single argument."
+        }
+
+        It 'respects the string size limit' {
+            { Invoke-Loom -Template '{{ str:newline(20) }}' -MaxStringLength 10 } | Should-Throw -ExceptionMessage "The 'string:newline' action result would be * characters, over the limit of 10."
+        }
+    }
+
     Context 'Characters and ranges' {
         It '<Name> returns a character as a string' -ForEach @(
             @{ Name = 'string:get'; Template = '{{ "abc" | string:get(1) | is:string }}' }
@@ -429,6 +569,20 @@ Describe 'Invoke-Loom' {
     }
 
     Context 'Errors' {
+        It 'throws for an empty pipeline stage: <Template>' -ForEach @(
+            @{ Template = '{{ "a" || upper }}'; Expression = '"a" || upper' }
+            @{ Template = '{{ "a" | }}'; Expression = '"a" |' }
+            @{ Template = '{{ | upper }}'; Expression = '| upper' }
+            @{ Template = '{{ | }}'; Expression = '|' }
+            @{ Template = '{{ "a" | str:append(lower("b") |) }}'; Expression = 'lower("b") |' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The expression has an empty pipeline stage: '$($Expression)'"
+        }
+
+        It 'does not treat || inside a string as an empty pipeline stage' {
+            Invoke-Loom -Template '{{ "a||b" | upper }}' | Should-BeString -CaseSensitive 'A||B'
+        }
+
         It 'throws for an unknown namespace' {
             { Invoke-Loom -Template '{{ nope:thing }}' } | Should-Throw -ExceptionMessage "Unknown namespace: 'nope'"
         }

@@ -13,6 +13,21 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 - A `$null` result outputs nothing.
 - An array outputs one item per line.
 
+## Multiple Expressions
+
+Separate expressions in one block with `;`. Their results are joined with nothing between them, and expressions that return nothing, like setting a [variable](Variables.md), add nothing:
+
+```powershell
+'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @('a', 'b', 'c') }
+# Items: 3
+```
+
+- The `;` is optional: a block without one holds a single expression.
+- A trailing `;`, or an empty expression, is ignored.
+- `;`, `{{` and `}}` inside a string don't count, so `"a;b"` and `"}}"` are safe.
+
+For files made only of expressions, see [Scripts](Scripts.md).
+
 ## Whitespace Control
 
 Add a `-` inside the braces to trim the template's whitespace around an expression, like Jinja:
@@ -164,3 +179,4 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ string:nope }}`: `Unknown action: 'string:nope'`
 - `{{ var:a | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
 - `{{ "a" | int:add(1) }}`: the value isn't an `[int]`
+- `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
