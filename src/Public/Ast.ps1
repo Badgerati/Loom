@@ -1,0 +1,74 @@
+<#
+.SYNOPSIS
+Evaluates a parsed Loom expression.
+
+.DESCRIPTION
+Evaluates a parsed expression pipeline against a context. Each stage is invoked in order, with the result of one
+stage passed as the value of the next, and the result of the final stage is returned. Returns $null when there is
+nothing to evaluate. This is mainly used inside action script blocks to evaluate an action's arguments, which are
+passed to actions unevaluated.
+
+.PARAMETER Ast
+The parsed expression pipeline to evaluate, for example an argument's Ast from $Loom.Arguments.
+
+.PARAMETER Context
+The context to evaluate against, for example $Loom.Context.
+
+.PARAMETER Value
+An optional value to pass into the first stage of the pipeline.
+
+.PARAMETER Metadata
+Per-pipeline state, such as the current item's Value and Index used by "each:value" and "each:index". Pass
+$Loom.Metadata from inside an action so these stay available.
+
+.PARAMETER InPipeline
+When supplied, the first stage is treated as if a value was piped into it.
+
+.EXAMPLE
+Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -ScriptBlock {
+    $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+    "$($greeting), $($Loom.Value)!"
+} -NoPassThru
+#>
+function Invoke-LoomAst {
+    [CmdletBinding()]
+    [OutputType([object], [object[]])]
+    param(
+        [Parameter()]
+        [hashtable[]]
+        $Ast,
+
+        [Parameter()]
+        [hashtable]
+        $Context,
+
+        [Parameter()]
+        [object]
+        $Value = $null,
+
+        [Parameter()]
+        [hashtable]
+        $Metadata,
+
+        [switch]
+        $InPipeline
+    )
+
+    # if the AST is null, return null
+    if (($null -eq $Ast) -or ($Ast.Count -eq 0)) {
+        return $null
+    }
+
+    if ($null -eq $Metadata) {
+        $Metadata = @{}
+    }
+
+    # loop through each resolver in the AST, invoking it with the current value and context
+    foreach ($resolver in $Ast) {
+        $Value = Invoke-LoomResolver -Resolver $resolver -Value $Value -Context $Context -Metadata $Metadata -InPipeline:$InPipeline
+        $InPipeline = $true
+    }
+
+    # return the value as a single object, so a collection isn't unrolled
+    return , $Value
+}

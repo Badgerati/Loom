@@ -1,0 +1,103 @@
+# Security
+
+Templates can't run PowerShell code, only Loom's actions and any [custom actions](Custom-Actions.md) you add. For templates you don't fully trust, Loom can also limit which actions they use and how much work they do.
+
+## Access Rules
+
+Access rules live on a context from [New-LoomContext](../Functions/New-LoomContext.md). Pipe the context through any of these, then pass it to [Invoke-Loom](../Functions/Invoke-Loom.md) with `-Context`:
+
+| Function | Does |
+|---|---|
+| [Approve-LoomNamespace](../Functions/Approve-LoomNamespace.md) | Allows only the approved namespaces |
+| [Deny-LoomNamespace](../Functions/Deny-LoomNamespace.md) | Blocks namespaces |
+| [Approve-LoomAction](../Functions/Approve-LoomAction.md) | Allows only the approved actions within a namespace |
+| [Deny-LoomAction](../Functions/Deny-LoomAction.md) | Blocks actions within a namespace |
+
+Each takes `-PassThru` to return the context, so they can be chained:
+
+```powershell
+$context = New-LoomContext |
+    Deny-LoomNamespace -Namespace 'dict' -PassThru |
+    Approve-LoomAction -Namespace 'int' -Name 'random' -PassThru |
+    Deny-LoomAction -Namespace 'string' -Name 'random' -PassThru
+
+'{{ int:random(10) | is:int }}' | Invoke-Loom -Context $context
+# True
+
+'{{ string:random(10) }}' | Invoke-Loom -Context $context
+# Access to 'string:random' is not allowed.
+```
+
+### Rules
+
+* 🟢 With nothing approved or denied, everything is allowed.
+* ✅ Once anything is approved, only what's approved is allowed.
+* ⛔ Anything denied is blocked, even if it's also approved.
+* 🧩 A call must pass both levels: its namespace, then its action.
+* 🎯 Action rules only affect their own namespace, so `int:random` and `string:random` can have different rules.
+* ➕ Calls add to the rules, so several can be chained.
+
+The namespace must already be registered, so a typo throws straight away. Aliases work too, and templates can't use an alias to get around a rule.
+
+### Names
+
+The name is what a template writes after `namespace:`:
+
+| Namespace | Name is | Example |
+|---|---|---|
+| `env` | The environment variable | `HOME` in `env:HOME` |
+| `var` | The variable | `name` in `var:name` |
+| Any other | The action | `random` in `string:random` |
+
+Names can use wildcards and are matched without case, which helps with environment variables:
+
+```powershell
+$context = New-LoomContext |
+    Approve-LoomAction -Namespace 'env' -Name 'APP_*' -PassThru |
+    Deny-LoomAction -Namespace 'env' -Name '*TOKEN*', '*SECRET*' -PassThru
+
+'{{ env:PATH }}' | Invoke-Loom -Context $context
+# Access to 'env:PATH' is not allowed.
+```
+
+### Generic Actions
+
+Rules apply to what templates write. Generic `loom` actions, such as `upper` or `join`, pass their work to `string`, `array` or `dict` behind the scenes, and that still works when those namespaces aren't approved:
+
+```powershell
+$context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom' -PassThru
+
+'{{ "abc" | upper }}' | Invoke-Loom -Context $context
+# ABC
+```
+
+To block one completely, deny it in both namespaces, for example `string:upper` and `loom:upper`.
+
+## Limits
+
+These are set with parameters on [New-LoomContext](../Functions/New-LoomContext.md), or on [Invoke-Loom](../Functions/Invoke-Loom.md) for a single call:
+
+| Parameter | Limits | Default |
+|---|---|---|
+| `-Depth` | How deeply arguments can be [nested](Template-Syntax.md#nesting-depth) | 10 |
+| `-RegexTimeout` | Milliseconds a regex [match](Namespaces/String.md#inspecting) can take | 1000 |
+| `-MaxStringLength` | Characters built by `repeat`, `indent` and `string:random` | 500,000 |
+| `-MaxRangeSize` | Items built by `int:range` and `double:range` | 5,000 |
+
+Going over a limit throws an error.
+
+## Untrusted Templates
+
+A good starting point is to block environment variables, allow only the variables the template needs, and tighten the limits:
+
+```powershell
+$context = New-LoomContext -RegexTimeout 250 -MaxStringLength 10000 -MaxRangeSize 100 |
+    Deny-LoomNamespace -Namespace 'env' -PassThru |
+    Approve-LoomAction -Namespace 'var' -Name 'name', 'items' -PassThru
+
+'Hello, {{ var:name }}!' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+# Hello, John!
+```
+
+!!! tip
+    Errors include the template's own text, so take care when showing them to someone other than the template's author.

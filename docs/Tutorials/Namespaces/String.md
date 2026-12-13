@@ -1,0 +1,80 @@
+# string
+
+Text actions. Alias: `str`. Filters only accept a `[string]`; convert other values with [as:string](As.md).
+
+The examples use:
+
+```powershell
+$variables = @{ name = 'John Smith'; first = 'john'; padded = '  hello  '; csv = 'red,green,blue' }
+```
+
+## Case and Whitespace
+
+| Action | Description | Example | Result |
+|---|---|---|---|
+| `upper` | Upper case | `var:first | upper` | `JOHN` |
+| `lower` | Lower case | `var:name | lower` | `john smith` |
+| `trim` | Removes surrounding whitespace | `var:padded | trim` | `hello` |
+
+## Adding Text
+
+These are only in `string`, so they need the `str:` prefix:
+
+| Action | Description | Example | Result |
+|---|---|---|---|
+| `append(text)` | Adds to the end | `var:first | str:append("!")` | `john!` |
+| `prepend(text)` | Adds to the start | `var:first | str:prepend("Mr ")` | `Mr john` |
+| `wrap(text)` | Adds to both ends | `var:first | str:wrap("*")` | `*john*` |
+| `wrap(left, right)` | Adds different text to each end | `var:first | str:wrap("<", ">")` | `<john>` |
+| `repeat(count)` | Repeats the string | `"-" | str:repeat(10)` | `----------` |
+| `indent(spaces)` | Indents every line | `var:lines | str:indent(4)` | each line indented by 4 |
+
+`repeat`, `indent` and [random](#random) can build strings of up to 500,000 characters; anything longer throws an error. Change the limit with `-MaxStringLength` on [Invoke-Loom](../../Functions/Invoke-Loom.md) or [New-LoomContext](../../Functions/New-LoomContext.md):
+
+```powershell
+'{{ "-" | str:repeat(100) }}' | Invoke-Loom -MaxStringLength 50
+# The 'string:repeat' action result would be 100 characters, over the limit of 50.
+```
+
+## Inspecting
+
+| Action | Description | Example | Result |
+|---|---|---|---|
+| `length` | Number of characters | `var:name | length` | `10` |
+| `isempty` | Whether it's empty | `var:name | isempty` | `False` |
+| `contains(text)` | Contains the text (case-sensitive) | `var:name | contains("Smith")` | `True` |
+| `matches(pattern)` | Matches a regex | `var:name | matches("^J\w+")` | `True` |
+| `get(index)` | The character at an index, as a string; negative counts from the end | `var:name | get(-1)` | `h` |
+
+`get` returns `$null` for an index out of range.
+
+`matches` throws an error if matching takes longer than 1 second, so a slow pattern can't hang the template. Change the limit with `-RegexTimeout` (in milliseconds) on [Invoke-Loom](../../Functions/Invoke-Loom.md) or [New-LoomContext](../../Functions/New-LoomContext.md):
+
+```powershell
+'{{ var:x | matches("^(a+)+$") }}' | Invoke-Loom -Variables @{ x = ('a' * 30) + '!' } -RegexTimeout 200
+# The 'string:matches' action timed out after 200ms.
+```
+
+## Split
+
+Splits into an array, on a space by default:
+
+```powershell
+'{{ var:csv | split(",") | join(" / ") }}' | Invoke-Loom -Variables $variables
+# red / green / blue
+
+'{{ var:name | split | get(1) }}' | Invoke-Loom -Variables $variables
+# Smith
+```
+
+## Random
+
+A function returning random lower-case letters: 8 by default, an exact number, or a min and max:
+
+```powershell
+'{{ string:random }}' | Invoke-Loom        # e.g. qhzmwtke
+'{{ string:random(4) }}' | Invoke-Loom     # e.g. rkav
+'{{ string:random(4, 12) }}' | Invoke-Loom # 4 to 12 letters
+```
+
+The length counts towards the [string limit](#adding-text).

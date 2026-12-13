@@ -1,0 +1,54 @@
+# int
+
+Whole number actions. Filters only accept an `[int]`, and so do their arguments; convert other values with [as:int](As.md).
+
+The examples use:
+
+```powershell
+$variables = @{ count = 7 }
+```
+
+## Arithmetic
+
+| Action | Description | Example | Result |
+|---|---|---|---|
+| `add(n)` | Adds | `var:count | int:add(3)` | `10` |
+| `subtract(n)` | Subtracts | `var:count | int:subtract(10)` | `-3` |
+| `multiply(n)` | Multiplies | `var:count | int:multiply(6)` | `42` |
+| `divide(n)` | Divides, rounding halves to even | `var:count | int:divide(2)` | `4` |
+| `mod(n)` | Remainder | `var:count | int:mod(4)` | `3` |
+| `negate` | Flips the sign | `var:count | int:negate` | `-7` |
+
+Dividing by zero throws an error.
+
+## Range
+
+A function returning an array of numbers. One argument counts from 1; two count from the first to the second:
+
+```powershell
+'{{ int:range(5) | join(",") }}' | Invoke-Loom
+# 1,2,3,4,5
+
+'{{ int:range(3, 6) | join(",") }}' | Invoke-Loom
+# 3,4,5,6
+```
+
+A range can have up to 5,000 items; a bigger one throws an error. Change the limit with `-MaxRangeSize` on [Invoke-Loom](../../Functions/Invoke-Loom.md) or [New-LoomContext](../../Functions/New-LoomContext.md):
+
+```powershell
+'{{ int:range(10) }}' | Invoke-Loom -MaxRangeSize 5
+# The 'int:range' action result would be 10 items, over the limit of 5.
+```
+
+## Random
+
+| Action | Returns |
+|---|---|
+| `int:random` | 0 to 100 |
+| `int:random(max)` | 0 to `max` |
+| `int:random(min, max)` | `min` to `max` |
+
+```powershell
+'You rolled a {{ int:random(1, 6) }}' | Invoke-Loom
+# e.g. You rolled a 4
+```

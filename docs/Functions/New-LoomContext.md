@@ -1,0 +1,140 @@
+# New-LoomContext
+
+## SYNOPSIS
+Creates a new Loom context.
+
+## SYNTAX
+
+```powershell
+New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
+ [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>]
+ [<CommonParameters>]
+```
+
+## DESCRIPTION
+Creates a new context for expanding templates, with all inbuilt namespaces and actions registered.
+The context
+holds the template's variables, registered actions, namespace aliases, and defaults.
+Custom namespaces and actions
+can be added with Register-LoomNamespace and Register-LoomAction, and the context passed to Invoke-Loom.
+
+## EXAMPLES
+
+### EXAMPLE 1
+```powershell
+$context = New-LoomContext -Variables @{ name = 'John' }
+'{{ var:name | upper }}' | Invoke-Loom -Context $context
+```
+
+## PARAMETERS
+
+### -Variables
+A hashtable of variables to expose to templates through the "var" namespace.
+
+```yaml
+Type: Hashtable
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 1
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -DefaultNamespace
+The namespace to use for actions called without one.
+The default is "loom".
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 2
+Default value: Loom
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Depth
+The maximum nesting depth of arguments in an expression.
+For example, "upper(var:name)" has a depth of 1, and
+"upper(lower(var:name))" has a depth of 2.
+An expression nested deeper than this throws an error.
+The default is 10.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 3
+Default value: 10
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -RegexTimeout
+The maximum time, in milliseconds, that regex actions such as "matches" can spend matching before they throw an
+error.
+This stops a slow pattern from hanging the template.
+The default is 1000.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 4
+Default value: 1000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxStringLength
+The maximum length, in characters, of a string built by actions such as "string:repeat", "string:indent" and
+"string:random".
+An action that would build a longer string throws an error.
+The default is 500000.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 5
+Default value: 500000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxRangeSize
+The maximum number of items in a range built by "int:range" or "double:range".
+A range with more items throws an
+error.
+The default is 5000.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 6
+Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### CommonParameters
+This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
+
+## OUTPUTS
+
+### System.Collections.Hashtable

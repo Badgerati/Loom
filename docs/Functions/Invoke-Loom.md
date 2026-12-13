@@ -1,0 +1,238 @@
+# Invoke-Loom
+
+## SYNOPSIS
+Expands a Loom template.
+
+## SYNTAX
+
+### Template
+```powershell
+Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
+ [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
+ [-MaxRangeSize <Int32>] [<CommonParameters>]
+```
+
+### File
+```powershell
+Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
+ [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
+ [-MaxRangeSize <Int32>] [<CommonParameters>]
+```
+
+## DESCRIPTION
+Expands a template string or file.
+Text outside "{{" and "}}" is returned unchanged.
+Each expression inside "{{ }}"
+is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
+is converted to a string in the output.
+
+## EXAMPLES
+
+### EXAMPLE 1
+```powershell
+'Hello, {{ var:name | default("stranger") }}!' | Invoke-Loom
+```
+
+### EXAMPLE 2
+```powershell
+'{{ var:tags | join(", ") | upper }}' | loom -Variables @{ tags = @('a', 'b', 'c') }
+```
+
+### EXAMPLE 3
+```powershell
+Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './output.json'
+```
+
+## PARAMETERS
+
+### -Template
+The template string to expand.
+Can be piped in.
+
+```yaml
+Type: String
+Parameter Sets: Template
+Aliases:
+
+Required: False
+Position: 1
+Default value: None
+Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
+### -Path
+The path to a file containing the template to expand.
+
+```yaml
+Type: String
+Parameter Sets: File
+Aliases:
+
+Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Variables
+A hashtable of variables to expose to the template through the "var" namespace.
+When a Context is also supplied,
+these are added to the context's variables, replacing any with the same name.
+
+```yaml
+Type: Hashtable
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -OutFile
+An optional path to write the expanded template to, as UTF-8.
+When supplied, nothing is returned to the pipeline.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Context
+An optional context from New-LoomContext, for example one with custom namespaces and actions registered.
+When not
+supplied, a new default context is created.
+
+```yaml
+Type: Hashtable
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -DefaultNamespace
+The namespace to use for actions called without one.
+The default is "loom".
+When a Context is supplied, the
+context's default namespace is used unless this parameter is supplied, in which case it applies to this call only;
+the context itself is not changed.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Loom
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Depth
+The maximum nesting depth of arguments in an expression.
+For example, "upper(var:name)" has a depth of 1, and
+"upper(lower(var:name))" has a depth of 2.
+An expression nested deeper than this throws an error.
+The default is
+10.
+When a Context is supplied, the context's depth is used unless this parameter is supplied, in which case it
+applies to this call only; the context itself is not changed.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 10
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -RegexTimeout
+The maximum time, in milliseconds, that regex actions such as "matches" can spend matching before they throw an
+error.
+This stops a slow pattern from hanging the template.
+The default is 1000.
+When a Context is supplied, the
+context's timeout is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 1000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxStringLength
+The maximum length, in characters, of a string built by actions such as "string:repeat", "string:indent" and
+"string:random".
+An action that would build a longer string throws an error.
+The default is 500000.
+When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 500000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxRangeSize
+The maximum number of items in a range built by "int:range" or "double:range".
+A range with more items throws an
+error.
+The default is 5000.
+When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### CommonParameters
+This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
+
+## OUTPUTS
+
+### System.String

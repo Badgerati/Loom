@@ -1,0 +1,86 @@
+- [📘 Documentation](#-documentation)
+- [🚀 Features](#-features)
+- [📦 Install](#-install)
+- [🙌 Contributing](#-contributing)
+
+Loom is a cross-platform templating engine for PowerShell. Put expressions between `{{` and `}}` in any string or file, and Loom fills them in, using [variables](https://badgerati.github.io/Loom/Tutorials/Variables/), [pipelines of actions](https://badgerati.github.io/Loom/Tutorials/Template-Syntax/), [logic](https://badgerati.github.io/Loom/Tutorials/Logic/) and [loops](https://badgerati.github.io/Loom/Tutorials/Loops/). Templates can't run PowerShell code, only Loom's actions and any [custom actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/) you add.
+
+```powershell
+$template = @'
+{
+    "name": "{{ var:name | lower }}",
+    "environment": "{{ env:APP_ENV | default("dev") }}",
+    "tags": "{{ var:tags | where(each:value | ne("internal")) | join(", ") }}"
+}
+'@
+
+$template | Invoke-Loom -Variables @{ name = 'Orders-API'; tags = @('web', 'internal', 'api') }
+```
+
+```json
+{
+    "name": "orders-api",
+    "environment": "dev",
+    "tags": "web, api"
+}
+```
+
+See [here](https://badgerati.github.io/Loom/Getting-Started/) to write your first template!
+
+## 📘 Documentation
+
+All documentation and tutorials for Loom can be [found here](https://badgerati.github.io/Loom).
+
+To build the documentation locally, you'll need PowerShell 7, plus:
+
+- The [`InvokeBuild`](https://github.com/nightroman/Invoke-Build) and [`platyPS`](https://github.com/PowerShell/platyPS) modules.
+- [MkDocs](https://www.mkdocs.org) and [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/), installed with `pip install mkdocs mkdocs-material`.
+
+Then run:
+
+```powershell
+Invoke-Build Docs
+```
+
+This regenerates the function reference and builds the site into `./site`. To preview it as you edit, run `mkdocs serve` and open `http://127.0.0.1:8000` in your browser.
+
+## 🚀 Features
+
+* Cross-platform, on Windows PowerShell 5.1 and PowerShell 7+
+* Expand templates from strings or files, and write the output to files
+* Variables, environment variables, and defaults for missing values
+* Pipelines of actions, such as `var:name | trim | lower`
+* Built-in actions for strings, integers, decimals, booleans, arrays and dictionaries
+* Comparisons, `and`/`or`/`not`, `ternary` and `coalesce`
+* Loop and filter lists with `foreach` and `where`
+* Type-strict values, with `as:*` to convert and `is:*` to check
+* Reusable contexts to share variables across templates
+* Add your own namespaces and actions
+* Approve or deny namespaces and actions, and limit nesting, regex time and sizes, for [templates you don't trust](https://badgerati.github.io/Loom/Tutorials/Security/)
+
+## 📦 Install
+
+You can install Loom from the PowerShell Gallery:
+
+```powershell
+Install-Module -Name Loom
+```
+
+Or clone the repository, and import it from source:
+
+```powershell
+git clone https://github.com/Badgerati/Loom.git
+Import-Module ./Loom/src/Loom.psd1
+```
+
+## 🙌 Contributing
+
+> The full contributing guide can be [found here](./.github/CONTRIBUTING.md)
+
+Pull Requests, Bug Reports and Feature Requests are welcome! Feel free to help out with Issues.
+
+To run the tests, run the following from the root of the repository (this will install Pester if needed):
+
+```powershell
+Invoke-Build Test
+```

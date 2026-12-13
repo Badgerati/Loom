@@ -1,0 +1,43 @@
+name: CI - PowerShell 5.1
+
+on:
+  push:
+    paths-ignore:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - '**/*.md'
+      - '.github/workflows/ci-docs.yml'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - '**/*.md'
+      - '.github/workflows/ci-docs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (windows-latest)
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Show PowerShell version
+        run: $PSVersionTable
+
+      - name: Install InvokeBuild
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name InvokeBuild -Scope CurrentUser -Force
+
+      # the Test task installs the expected version of Pester, if it's missing
+      - name: Run Pester tests
+        run: Invoke-Build Test

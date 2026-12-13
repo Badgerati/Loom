@@ -1,0 +1,100 @@
+site_name: Loom
+site_author: Badgerati
+site_description: A cross-platform templating engine for PowerShell
+repo_url: https://github.com/Badgerati/Loom
+site_url: https://badgerati.github.io/Loom
+edit_uri: edit/master/docs
+repo_name: Badgerati/Loom
+
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.tracking
+    - navigation.top
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+    - content.action.view
+  font:
+    text: Fira Sans
+    code: Fira Code
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: brown
+      accent: deep orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: brown
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - meta
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/badgerati/loom
+    - icon: fontawesome/brands/x-twitter
+      link: https://twitter.com/badgerati
+    - icon: fontawesome/brands/bluesky
+      link: https://bsky.app/profile/badgerati.bsky.social
+
+nav:
+  - Home: index.md
+  - Getting Started: Getting-Started.md
+  - Tutorials:
+      - Template Syntax: Tutorials/Template-Syntax.md
+      - Variables: Tutorials/Variables.md
+      - Logic: Tutorials/Logic.md
+      - Loops: Tutorials/Loops.md
+      - Template Files: Tutorials/Template-Files.md
+      - Custom Actions: Tutorials/Custom-Actions.md
+      - Security: Tutorials/Security.md
+      - Namespaces:
+          - string: Tutorials/Namespaces/String.md
+          - int: Tutorials/Namespaces/Int.md
+          - double: Tutorials/Namespaces/Double.md
+          - bool: Tutorials/Namespaces/Bool.md
+          - array: Tutorials/Namespaces/Array.md
+          - dict: Tutorials/Namespaces/Dict.md
+          - as: Tutorials/Namespaces/As.md
+          - is: Tutorials/Namespaces/Is.md
+  - Functions:
+      - Approve-LoomAction: Functions/Approve-LoomAction.md
+      - Approve-LoomNamespace: Functions/Approve-LoomNamespace.md
+      - ConvertTo-LoomString: Functions/ConvertTo-LoomString.md
+      - Deny-LoomAction: Functions/Deny-LoomAction.md
+      - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
+      - Invoke-Loom: Functions/Invoke-Loom.md
+      - Invoke-LoomAst: Functions/Invoke-LoomAst.md
+      - New-LoomContext: Functions/New-LoomContext.md
+      - Register-LoomAction: Functions/Register-LoomAction.md
+      - Register-LoomNamespace: Functions/Register-LoomNamespace.md

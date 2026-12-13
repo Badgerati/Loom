@@ -1,0 +1,2 @@
+Hello, {{ var:name }}!
+You have {{ var:items | length }} items: {{ var:items | join(", ") | upper }}.

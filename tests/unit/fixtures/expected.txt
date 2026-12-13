@@ -1,0 +1,2 @@
+Hello, John!
+You have 3 items: A, B, C.

@@ -1,0 +1,51 @@
+name: CI - Docs
+
+on:
+  push:
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'src/Public/**'
+      - '.build.ps1'
+      - '.github/workflows/ci-docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'src/Public/**'
+      - '.build.ps1'
+      - '.github/workflows/ci-docs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Build docs (windows-latest)
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install MkDocs
+        run: python -m pip install mkdocs mkdocs-material
+
+      # platyPS is pinned to the version the build script imports ($PlatyPSVersion)
+      - name: Install InvokeBuild and platyPS
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module -Name InvokeBuild -Scope CurrentUser -Force
+          Install-Module -Name platyPS -RequiredVersion 0.14.2 -Scope CurrentUser -Force
+
+      - name: Build docs
+        run: Invoke-Build Docs

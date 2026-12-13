@@ -1,0 +1,995 @@
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Pester shares variables between setup and test blocks')]
+param()
+
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
+    $fixtures = Join-Path $PSScriptRoot 'fixtures'
+}
+
+AfterAll {
+    Remove-Module Loom -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Invoke-Loom' {
+    Context 'Text' {
+        It 'returns text with no expressions unchanged' {
+            Invoke-Loom -Template 'Just some text.' | Should-BeString -CaseSensitive 'Just some text.'
+        }
+
+        It 'returns an empty string for an empty template' {
+            Invoke-Loom -Template '' | Should-BeEmptyString
+        }
+
+        It 'returns an empty string when no template is supplied' {
+            Invoke-Loom | Should-BeEmptyString
+        }
+
+        It 'preserves text around and between expressions' {
+            Invoke-Loom -Template '<{{ 1 }}|{{ 2 }}>' | Should-BeString -CaseSensitive '<1|2>'
+        }
+
+        It 'preserves newlines in multi-line templates' {
+            $template = "line 1`n{{ var:x }}`nline 3"
+            Invoke-Loom -Template $template -Variables @{ x = 'line 2' } | Should-BeString -CaseSensitive "line 1`nline 2`nline 3"
+        }
+
+        It 'ignores whitespace inside the braces' {
+            Invoke-Loom -Template '{{var:x}}|{{   var:x   }}' -Variables @{ x = 'a' } | Should-BeString -CaseSensitive 'a|a'
+        }
+
+        It 'accepts expressions that span multiple lines' {
+            $template = "{{ var:x |`n    upper }}"
+            Invoke-Loom -Template $template -Variables @{ x = 'abc' } | Should-BeString -CaseSensitive 'ABC'
+        }
+
+        It 'accepts trim markers around an expression' {
+            Invoke-Loom -Template '{{- var:x -}}' -Variables @{ x = 'a' } | Should-BeString -CaseSensitive 'a'
+        }
+    }
+
+    Context 'Input' {
+        It 'accepts the template from the pipeline' {
+            'Hi {{ var:name }}' | Invoke-Loom -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hi John'
+        }
+
+        It 'accepts the template as the first positional argument' {
+            Invoke-Loom 'Hi {{ var:name }}' -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hi John'
+        }
+
+        It 'can be called with the loom alias' {
+            loom -Template '{{ "x" }}' | Should-BeString -CaseSensitive 'x'
+        }
+
+        It 'reads the template from a file with -Path' {
+            $expected = Get-Content -Path (Join-Path $fixtures 'expected.txt') -Raw
+            $result = Invoke-Loom -Path (Join-Path $fixtures 'template.txt') -Variables @{ name = 'John'; items = @('a', 'b', 'c') }
+            $result | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'returns a file with no expressions unchanged' {
+            $path = Join-Path $fixtures 'plain.txt'
+            Invoke-Loom -Path $path | Should-BeString -CaseSensitive (Get-Content -Path $path -Raw)
+        }
+
+        It 'throws when the -Path file does not exist' {
+            { Invoke-Loom -Path (Join-Path $fixtures 'missing.txt') } | Should-Throw -ExceptionMessage '*missing.txt*'
+        }
+    }
+
+    Context 'Literals' {
+        It 'outputs a <Name> literal' -ForEach @(
+            @{ Name = 'single-quoted string'; Template = "{{ 'hello world' }}"; Expected = 'hello world' }
+            @{ Name = 'double-quoted string'; Template = '{{ "hello world" }}'; Expected = 'hello world' }
+            @{ Name = 'integer'; Template = '{{ 42 }}'; Expected = '42' }
+            @{ Name = 'negative integer'; Template = '{{ -7 }}'; Expected = '-7' }
+            @{ Name = 'true'; Template = '{{ true }}'; Expected = 'True' }
+            @{ Name = 'false'; Template = '{{ FALSE }}'; Expected = 'False' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'outputs an empty string for a null literal' {
+            Invoke-Loom -Template '{{ null }}' | Should-BeEmptyString
+        }
+
+        It 'keeps a string literal containing a pipe as one value' {
+            Invoke-Loom -Template '{{ "a | b" }}' | Should-BeString -CaseSensitive 'a | b'
+        }
+
+        It 'throws when a literal is used after the start of a pipeline' {
+            { Invoke-Loom -Template '{{ "a" | "b" }}' } | Should-Throw -ExceptionMessage "Cannot provide a value to a literal value: 'b'"
+        }
+    }
+
+    Context 'Variables' {
+        It 'outputs a variable' {
+            Invoke-Loom -Template '{{ var:name }}' -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'John'
+        }
+
+        It 'outputs a variable through the v alias' {
+            Invoke-Loom -Template '{{ v:name }}' -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'John'
+        }
+
+        It 'outputs an empty string for a missing variable' {
+            Invoke-Loom -Template '[{{ var:missing }}]' | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'outputs each item of an array variable on its own line' {
+            $expected = @('1', '2', '3') -join [System.Environment]::NewLine
+            Invoke-Loom -Template '{{ var:items }}' -Variables @{ items = @(1, 2, 3) } | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'can set a variable in one expression and read it in a later one' {
+            Invoke-Loom -Template '{{ "John" | var("name") }}Hi {{ var:name }}' | Should-BeString -CaseSensitive 'Hi John'
+        }
+
+        It 'outputs the value when setting a variable with passthru' {
+            Invoke-Loom -Template '{{ "John" | var("name", true) }}' | Should-BeString -CaseSensitive 'John'
+        }
+    }
+
+    Context 'Environment variables' {
+        BeforeAll {
+            $env:LOOM_TEST_VALUE = 'from-env'
+        }
+
+        AfterAll {
+            Remove-Item -Path 'Env:LOOM_TEST_VALUE' -ErrorAction SilentlyContinue
+        }
+
+        It 'outputs an environment variable' {
+            Invoke-Loom -Template '{{ env:LOOM_TEST_VALUE }}' | Should-BeString -CaseSensitive 'from-env'
+        }
+
+        It 'outputs an empty string for a missing environment variable' {
+            Invoke-Loom -Template '[{{ env:LOOM_TEST_MISSING }}]' | Should-BeString -CaseSensitive '[]'
+        }
+    }
+
+    Context 'Pipelines and actions' {
+        It 'pipes a value through a chain of filters' {
+            Invoke-Loom -Template '{{ var:x | trim | upper }}' -Variables @{ x = '  abc  ' } | Should-BeString -CaseSensitive 'ABC'
+        }
+
+        It 'treats the first argument of a filter as its value when not piped' {
+            Invoke-Loom -Template '{{ upper(var:x) }}' -Variables @{ x = 'abc' } | Should-BeString -CaseSensitive 'ABC'
+        }
+
+        It 'treats a piped value as the first argument of a function' {
+            Invoke-Loom -Template '{{ 3 | int:range | join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
+        }
+
+        It 'calls an action through a namespace alias' {
+            Invoke-Loom -Template '{{ var:x | str:upper }}' -Variables @{ x = 'abc' } | Should-BeString -CaseSensitive 'ABC'
+        }
+
+        It 'evaluates pipelines inside arguments' {
+            Invoke-Loom -Template '{{ var:x | str:append(var:y | upper) }}' -Variables @{ x = 'a'; y = 'b' } | Should-BeString -CaseSensitive 'aB'
+        }
+
+        It 'chooses a value with ternary' -ForEach @(
+            @{ Count = 7; Expected = 'big' }
+            @{ Count = 2; Expected = 'small' }
+        ) {
+            $template = '{{ var:count | int:add(5) | gt(10) | ternary("big", "small") }}'
+            Invoke-Loom -Template $template -Variables @{ count = $Count } | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'falls back to a default for a missing variable' {
+            Invoke-Loom -Template '{{ var:missing | default("none") }}' | Should-BeString -CaseSensitive 'none'
+        }
+
+        It 'loops over items with foreach and each:value' {
+            Invoke-Loom -Template '{{ var:items | foreach(each:value | upper) | join("") }}' -Variables @{ items = @('a', 'b') } | Should-BeString -CaseSensitive 'AB'
+        }
+
+        It 'exposes the loop index with each:index' {
+            Invoke-Loom -Template '{{ int:range(4) | foreach(each:index) | join(",") }}' | Should-BeString -CaseSensitive '0,1,2,3'
+        }
+
+        It 'filters items with where' {
+            Invoke-Loom -Template '{{ int:range(6) | where(each:value | int:mod(2) | eq(0)) | join(",") }}' | Should-BeString -CaseSensitive '2,4,6'
+        }
+
+        It 'reads a value from a dictionary variable' {
+            Invoke-Loom -Template '{{ var:user | dict:get("email") }}' -Variables @{ user = @{ email = 'john@example.com' } } | Should-BeString -CaseSensitive 'john@example.com'
+        }
+    }
+
+    Context 'Collections' {
+        BeforeAll {
+            $variables = @{
+                tags   = @('web', 'api')
+                one    = @('solo')
+                nested = @(@(1, 2), @(3))
+                user   = @{ name = 'John'; age = 42 }
+                list   = [System.Collections.Generic.List[string]]@('x', 'y')
+            }
+        }
+
+        It 'keeps a single-item collection as a collection after <Name>' -ForEach @(
+            @{ Name = 'a variable'; Template = '{{ var:one | length }}' }
+            @{ Name = 'where'; Template = '{{ var:tags | where(each:value | eq("api")) | length }}' }
+            @{ Name = 'foreach'; Template = '{{ var:one | foreach(each:value) | length }}' }
+            @{ Name = 'split'; Template = '{{ "abc" | split(",") | length }}' }
+            @{ Name = 'int:range'; Template = '{{ int:range(1) | length }}' }
+            @{ Name = 'upper'; Template = '{{ var:one | upper | length }}' }
+            @{ Name = 'default'; Template = '{{ var:one | default("x") | length }}' }
+            @{ Name = 'coalesce'; Template = '{{ var:missing | coalesce(var:one) | length }}' }
+            @{ Name = 'setting a variable'; Template = '{{ var:one | var("copy") }}{{ var:copy | length }}' }
+        ) {
+            Invoke-Loom -Template $Template -Variables $variables | Should-BeString -CaseSensitive '1'
+        }
+
+        It 'returns an empty collection when where matches nothing' {
+            Invoke-Loom -Template '{{ var:tags | where(each:value | eq("x")) | length }}' -Variables $variables | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'keeps nested collections' {
+            Invoke-Loom -Template '{{ var:nested | foreach(each:value | length) | join(",") }}' -Variables $variables | Should-BeString -CaseSensitive '2,1'
+            Invoke-Loom -Template '{{ var:nested | get(0) | join("+") }}' -Variables $variables | Should-BeString -CaseSensitive '1+2'
+        }
+
+        It 'joins any list, not just arrays' {
+            Invoke-Loom -Template '{{ var:list | join("-") }}' -Variables $variables | Should-BeString -CaseSensitive 'x-y'
+        }
+
+        It 'uses the dict actions for dictionaries in <Name>' -ForEach @(
+            @{ Name = 'contains'; Template = '{{ var:user | contains("age") }}'; Expected = 'True' }
+            @{ Name = 'length'; Template = '{{ var:user | length }}'; Expected = '2' }
+            @{ Name = 'isempty'; Template = '{{ var:user | isempty }}'; Expected = 'False' }
+        ) {
+            Invoke-Loom -Template $Template -Variables $variables | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'returns dictionary keys as a collection' {
+            Invoke-Loom -Template '{{ var:user | dict:keys | is:array }}' -Variables $variables | Should-BeString -CaseSensitive 'True'
+        }
+    }
+
+    Context 'Types' {
+        BeforeAll {
+            $variables = @{
+                tags = @('web', 'api')
+                one  = @('solo')
+                user = @{ name = 'John' }
+                list = [System.Collections.Generic.List[string]]@('x', 'y')
+            }
+        }
+
+        It 'as:array converts <Name> to an array of <Expected> items' -ForEach @(
+            @{ Name = 'an integer'; Template = '{{ 7 | as:array | length }}'; Expected = '1' }
+            @{ Name = 'a string'; Template = '{{ "abc" | as:array | length }}'; Expected = '1' }
+            @{ Name = 'a dictionary'; Template = '{{ var:user | as:array | length }}'; Expected = '1' }
+            @{ Name = 'null'; Template = '{{ var:missing | as:array | length }}'; Expected = '0' }
+            @{ Name = 'an array'; Template = '{{ var:tags | as:array | length }}'; Expected = '2' }
+            @{ Name = 'a single-item array'; Template = '{{ var:one | as:array | length }}'; Expected = '1' }
+            @{ Name = 'a list'; Template = '{{ var:list | as:array | length }}'; Expected = '2' }
+        ) {
+            Invoke-Loom -Template $Template -Variables $variables | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'as:array returns an array' {
+            Invoke-Loom -Template '{{ 7 | as:array | is:array }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'is:array is <Expected> for <Name>' -ForEach @(
+            @{ Name = 'an array'; Template = '{{ var:tags | is:array }}'; Expected = 'True' }
+            @{ Name = 'a single-item array'; Template = '{{ var:one | is:array }}'; Expected = 'True' }
+            @{ Name = 'a list'; Template = '{{ var:list | is:array }}'; Expected = 'True' }
+            @{ Name = 'a string'; Template = '{{ "abc" | is:array }}'; Expected = 'False' }
+            @{ Name = 'a dictionary'; Template = '{{ var:user | is:array }}'; Expected = 'False' }
+            @{ Name = 'an integer'; Template = '{{ 7 | is:array }}'; Expected = 'False' }
+            @{ Name = 'null'; Template = '{{ var:missing | is:array }}'; Expected = 'False' }
+        ) {
+            Invoke-Loom -Template $Template -Variables $variables | Should-BeString -CaseSensitive $Expected
+        }
+    }
+
+    Context 'Characters and ranges' {
+        It '<Name> returns a character as a string' -ForEach @(
+            @{ Name = 'string:get'; Template = '{{ "abc" | string:get(1) | is:string }}' }
+            @{ Name = 'get'; Template = '{{ "abc" | get(-1) | is:string }}' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'can use string actions on a character from get' {
+            Invoke-Loom -Template '{{ "abc" | get(0) | str:upper | str:append("!") }}' | Should-BeString -CaseSensitive 'A!'
+        }
+
+        It 'returns null from get for an index out of range' {
+            Invoke-Loom -Template '{{ "abc" | get(5) | isnull }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'double:range returns whole numbers as doubles' {
+            Invoke-Loom -Template '{{ double:range(3) | join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
+            Invoke-Loom -Template '{{ double:range(2, 4) | foreach(each:value | is:double) | join(",") }}' | Should-BeString -CaseSensitive 'True,True,True'
+        }
+
+        It 'double:range items can be used with double actions' {
+            Invoke-Loom -Template '{{ double:range(2) | foreach(each:value | double:add(0.5)) | join(",") }}' | Should-BeString -CaseSensitive '1.5,2.5'
+        }
+
+        It 'double:range returns an array for a single item' {
+            Invoke-Loom -Template '{{ double:range(1) | is:array }}' | Should-BeString -CaseSensitive 'True'
+        }
+    }
+
+    Context 'Random numbers' {
+        It 'double:random stays at or above min and below max' {
+            $context = New-LoomContext
+            $results = 1..200 | ForEach-Object { [double](Invoke-Loom -Template '{{ double:random(1.0, 2.0) }}' -Context $context) }
+
+            ($results | Measure-Object -Minimum).Minimum | Should-BeGreaterThanOrEqual 1.0
+            ($results | Measure-Object -Maximum).Maximum | Should-BeLessThan 2.0
+        }
+
+        It 'double:random returns min when min and max are equal' {
+            Invoke-Loom -Template '{{ double:random(2.5, 2.5) | eq(2.5) }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'int:random stays between min and max, inclusive' {
+            $context = New-LoomContext
+            $results = 1..200 | ForEach-Object { [int](Invoke-Loom -Template '{{ int:random(1, 3) }}' -Context $context) }
+
+            ($results | Measure-Object -Minimum).Minimum | Should-BeGreaterThanOrEqual 1
+            ($results | Measure-Object -Maximum).Maximum | Should-BeLessThanOrEqual 3
+        }
+    }
+
+    Context 'Errors' {
+        It 'throws for an unknown namespace' {
+            { Invoke-Loom -Template '{{ nope:thing }}' } | Should-Throw -ExceptionMessage "Unknown namespace: 'nope'"
+        }
+
+        It 'throws for an unknown action' {
+            { Invoke-Loom -Template '{{ string:nope }}' } | Should-Throw -ExceptionMessage "Unknown action: 'string:nope'"
+        }
+
+        It 'throws for an unknown action in the default namespace' {
+            { Invoke-Loom -Template '{{ nope }}' } | Should-Throw -ExceptionMessage "Unknown action: 'loom:nope'"
+        }
+
+        It 'throws when a property is used in a pipeline' {
+            { Invoke-Loom -Template '{{ var:x | var:y }}' } | Should-Throw -ExceptionMessage "Cannot use property action 'var:y' in a pipeline."
+        }
+
+        It 'throws when a property is given arguments' {
+            { Invoke-Loom -Template '{{ var:x(1) }}' } | Should-Throw -ExceptionMessage "Cannot provide arguments to property action 'var:x'."
+        }
+
+        It 'throws when a filter is given a value of the wrong type' {
+            { Invoke-Loom -Template '{{ var:x | int:add(1) }}' -Variables @{ x = 'a' } } | Should-Throw -ExceptionMessage "Value provided to filter action 'int:add' is not of the expected type 'int'*"
+        }
+
+        It 'throws the action error from inside a nested argument' {
+            { Invoke-Loom -Template '{{ int:range(2) | foreach(each:value | as:string | string:repeat) }}' } | Should-Throw -ExceptionMessage "The 'string:repeat' action requires exactly one argument."
+        }
+    }
+
+    Context 'DefaultNamespace' {
+        It 'resolves actions without a namespace from the default namespace' {
+            Invoke-Loom -Template '{{ random(5) | length }}' -DefaultNamespace 'string' | Should-BeString -CaseSensitive '5'
+        }
+
+        It 'throws for an empty default namespace' {
+            { Invoke-Loom -Template 'x' -DefaultNamespace '' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
+    Context 'Depth' {
+        BeforeAll {
+            function Get-NestedTemplate([int]$Depth) {
+                return "{{ $(('upper(' * $Depth) + '"a"' + (')' * $Depth)) }}"
+            }
+        }
+
+        It 'allows expressions nested 10 deep by default' {
+            Invoke-Loom -Template (Get-NestedTemplate 10) | Should-BeString -CaseSensitive 'A'
+        }
+
+        It 'throws for expressions nested deeper than 10 by default' {
+            { Invoke-Loom -Template (Get-NestedTemplate 11) } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 10.'
+        }
+
+        It 'respects -Depth' {
+            Invoke-Loom -Template '{{ upper("a") }}' -Depth 1 | Should-BeString -CaseSensitive 'A'
+            { Invoke-Loom -Template '{{ upper(lower("a")) }}' -Depth 1 } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 1.'
+        }
+
+        It 'allows deeper expressions with a higher -Depth' {
+            Invoke-Loom -Template (Get-NestedTemplate 15) -Depth 15 | Should-BeString -CaseSensitive 'A'
+        }
+
+        It 'counts the deepest argument, not the number of arguments' {
+            Invoke-Loom -Template '{{ coalesce(null, upper("a"), lower("B")) }}' -Depth 2 | Should-BeString -CaseSensitive 'A'
+        }
+
+        It 'counts nesting inside later arguments' {
+            { Invoke-Loom -Template '{{ coalesce(null, upper(lower("a"))) }}' -Depth 2 } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 2.'
+        }
+
+        It 'does not count pipeline stages' {
+            Invoke-Loom -Template '{{ "a" | upper | lower | upper | lower | upper }}' -Depth 1 | Should-BeString -CaseSensitive 'A'
+        }
+
+        It 'does not count brackets inside string literals' {
+            Invoke-Loom -Template '{{ upper("((((a))))") }}' -Depth 1 | Should-BeString -CaseSensitive '((((A))))'
+        }
+
+        It 'fails quickly for very deeply nested expressions' {
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            { Invoke-Loom -Template (Get-NestedTemplate 400) } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 10.'
+            $watch.Elapsed.TotalSeconds | Should-BeLessThan 5
+        }
+
+        It 'throws for a depth less than 1' {
+            { Invoke-Loom -Template 'x' -Depth 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
+    Context 'RegexTimeout' {
+        BeforeAll {
+            # catastrophic backtracking: each extra "a" roughly doubles the time a failed match takes
+            $slowValue = ('a' * 30) + '!'
+            $slowPattern = '^(a+)+$'
+        }
+
+        It 'matches normally within the timeout' {
+            Invoke-Loom -Template '{{ "John" | matches("^J\w+") }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ var:x | matches("^c") }}' -Variables @{ x = @('a', 'cat') } | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'throws when string:matches exceeds the default timeout' {
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            { Invoke-Loom -Template '{{ var:x | matches(var:p) }}' -Variables @{ x = $slowValue; p = $slowPattern } } | Should-Throw -ExceptionMessage "The 'string:matches' action timed out after 1000ms."
+            $watch.Elapsed.TotalSeconds | Should-BeLessThan 5
+        }
+
+        It 'respects -RegexTimeout' {
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            { Invoke-Loom -Template '{{ var:x | matches(var:p) }}' -Variables @{ x = $slowValue; p = $slowPattern } -RegexTimeout 100 } | Should-Throw -ExceptionMessage "The 'string:matches' action timed out after 100ms."
+            $watch.Elapsed.TotalSeconds | Should-BeLessThan 3
+        }
+
+        It 'throws when array:matches exceeds the timeout' {
+            { Invoke-Loom -Template '{{ var:x | matches(var:p) }}' -Variables @{ x = @('b', $slowValue); p = $slowPattern } -RegexTimeout 100 } | Should-Throw -ExceptionMessage "The 'array:matches' action timed out after 100ms."
+        }
+
+        It 'applies one timeout across all items of array:matches' {
+            # each item takes well under 200ms alone, but all 50 together take far longer, so only a shared timeout throws
+            $items = @(1..50 | ForEach-Object { ('a' * 18) + '!' })
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            { Invoke-Loom -Template '{{ var:x | matches(var:p) }}' -Variables @{ x = $items; p = $slowPattern } -RegexTimeout 200 } | Should-Throw -ExceptionMessage "The 'array:matches' action timed out after 200ms."
+            $watch.Elapsed.TotalSeconds | Should-BeLessThan 3
+        }
+
+        It 'does not take a timeout argument' {
+            { Invoke-Loom -Template '{{ "a" | matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'string:matches' action requires exactly one argument."
+        }
+
+        It 'throws for an invalid pattern' {
+            { Invoke-Loom -Template '{{ "abc" | matches("[") }}' } | Should-Throw -ExceptionMessage "The 'string:matches' action pattern is not a valid regex: *"
+            { Invoke-Loom -Template '{{ var:x | matches("(") }}' -Variables @{ x = @('a') } } | Should-Throw -ExceptionMessage "The 'array:matches' action pattern is not a valid regex: *"
+        }
+
+        It 'throws for a timeout less than 1' {
+            { Invoke-Loom -Template 'x' -RegexTimeout 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
+    Context 'Size limits' {
+        It 'allows strings up to the default limit of 500000 characters' -ForEach @(
+            @{ Name = 'string:repeat'; Template = '{{ "ab" | string:repeat(250000) | length }}' }
+            @{ Name = 'string:indent'; Template = '{{ "a" | string:indent(499999) | length }}' }
+            @{ Name = 'string:random'; Template = '{{ string:random(500000) | length }}' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive '500000'
+        }
+
+        It 'throws for strings over the default limit for <Name>' -ForEach @(
+            @{ Name = 'string:repeat'; Template = '{{ "ab" | string:repeat(250001) }}'; Size = 500002 }
+            @{ Name = 'string:indent'; Template = '{{ "a" | string:indent(500000) }}'; Size = 500001 }
+            @{ Name = 'string:random'; Template = '{{ string:random(500001) }}'; Size = 500001 }
+            @{ Name = 'string:random'; Template = '{{ string:random(1, 500001) }}'; Size = 500001 }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Name)' action result would be $($Size) characters, over the limit of 500000."
+        }
+
+        It 'checks the size of string:repeat from the length of its value' {
+            { Invoke-Loom -Template '{{ var:x | string:repeat(3) }}' -Variables @{ x = 'a' * 200000 } } | Should-Throw -ExceptionMessage "The 'string:repeat' action result would be 600000 characters, over the limit of 500000."
+        }
+
+        It 'checks the size of string:indent from the number of lines' {
+            { Invoke-Loom -Template '{{ var:x | string:indent(100000) }}' -Variables @{ x = "a`nb`nc`nd`ne" } } | Should-Throw -ExceptionMessage "The 'string:indent' action result would be 500009 characters, over the limit of 500000."
+        }
+
+        It 'allows ranges up to the default limit of 5000 items' -ForEach @(
+            @{ Name = 'int:range'; Template = '{{ int:range(5000) | length }}' }
+            @{ Name = 'double:range'; Template = '{{ double:range(5000) | length }}' }
+            @{ Name = 'int:range'; Template = '{{ int:range(-2499, 2500) | length }}' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive '5000'
+        }
+
+        It 'throws for ranges over the default limit for <Name>' -ForEach @(
+            @{ Name = 'int:range'; Template = '{{ int:range(5001) }}'; Size = 5001 }
+            @{ Name = 'double:range'; Template = '{{ double:range(5001) }}'; Size = 5001 }
+            @{ Name = 'int:range'; Template = '{{ int:range(-2500, 2500) }}'; Size = 5001 }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Name)' action result would be $($Size) items, over the limit of 5000."
+        }
+
+        It 'counts double:range items after rounding, like the range operator' {
+            Invoke-Loom -Template '{{ double:range(0.5, 2.5) | join(",") }}' -MaxRangeSize 3 | Should-BeString -CaseSensitive '0,1,2'
+        }
+
+        It 'fails quickly for the largest sizes, without building them' -ForEach @(
+            @{ Template = '{{ "ab" | string:repeat(2147483647) }}'; Message = "The 'string:repeat' action result would be 4294967294 characters, over the limit of 500000." }
+            @{ Template = '{{ "a" | string:indent(2147483647) }}'; Message = "The 'string:indent' action result would be 2147483648 characters, over the limit of 500000." }
+            @{ Template = '{{ string:random(2147483647) }}'; Message = "The 'string:random' action result would be 2147483647 characters, over the limit of 500000." }
+            @{ Template = '{{ int:range(-2147483648, 2147483647) }}'; Message = "The 'int:range' action result would be 4294967296 items, over the limit of 5000." }
+        ) {
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+            $watch.Elapsed.TotalSeconds | Should-BeLessThan 2
+        }
+
+        It 'respects -MaxStringLength' {
+            Invoke-Loom -Template '{{ "ab" | string:repeat(5) }}' -MaxStringLength 10 | Should-BeString -CaseSensitive 'ababababab'
+            { Invoke-Loom -Template '{{ "ab" | string:repeat(6) }}' -MaxStringLength 10 } | Should-Throw -ExceptionMessage "The 'string:repeat' action result would be 12 characters, over the limit of 10."
+        }
+
+        It 'respects -MaxRangeSize' {
+            Invoke-Loom -Template '{{ int:range(3) | join(",") }}' -MaxRangeSize 3 | Should-BeString -CaseSensitive '1,2,3'
+            { Invoke-Loom -Template '{{ int:range(4) }}' -MaxRangeSize 3 } | Should-Throw -ExceptionMessage "The 'int:range' action result would be 4 items, over the limit of 3."
+        }
+
+        It 'throws for limits less than 1' {
+            { Invoke-Loom -Template 'x' -MaxStringLength 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+            { Invoke-Loom -Template 'x' -MaxRangeSize 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
+    Context 'Negative and zero sizes' {
+        It 'throws for a negative count in <Name>' -ForEach @(
+            @{ Name = 'string:repeat'; Template = '{{ "ab" | string:repeat(-1) }}'; Message = "The 'string:repeat' action argument must be zero or more." }
+            @{ Name = 'string:indent'; Template = '{{ "ab" | string:indent(-2) }}'; Message = "The 'string:indent' action argument must be zero or more." }
+            @{ Name = 'string:random'; Template = '{{ string:random(-1) }}'; Message = "The 'string:random' action length must be zero or more." }
+            @{ Name = 'string:random'; Template = '{{ string:random(-1, 5) }}'; Message = "The 'string:random' action length must be zero or more." }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'returns an empty string from string:repeat(0)' {
+            Invoke-Loom -Template '{{ "ab" | string:repeat(0) | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'returns the value unchanged from string:indent(0)' {
+            Invoke-Loom -Template '{{ "ab" | string:indent(0) }}' | Should-BeString -CaseSensitive 'ab'
+        }
+
+        It 'returns an empty string from string:random(0)' {
+            Invoke-Loom -Template '{{ string:random(0) | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'returns only lower-case letters from string:random, within the length range' {
+            $results = 1..50 | ForEach-Object { Invoke-Loom -Template '{{ string:random(2, 4) }}' }
+            $results | ForEach-Object { $_ | Should-MatchString '^[a-z]{2,4}$' -CaseSensitive }
+        }
+    }
+
+    Context 'Context' {
+        It 'uses the variables of a supplied context' {
+            $context = New-LoomContext -Variables @{ name = 'John' }
+            Invoke-Loom -Template '{{ var:name }}' -Context $context | Should-BeString -CaseSensitive 'John'
+        }
+
+        It 'merges -Variables into a supplied context, replacing existing values' {
+            $context = New-LoomContext -Variables @{ a = '1'; b = '2' }
+            Invoke-Loom -Template '{{ var:a }}{{ var:b }}{{ var:c }}' -Context $context -Variables @{ b = '9'; c = '3' } | Should-BeString -CaseSensitive '193'
+        }
+
+        It 'keeps variables set by a template in the supplied context' {
+            $context = New-LoomContext
+            Invoke-Loom -Template '{{ "John" | var("name") }}' -Context $context | Out-Null
+            $context.Variables['name'] | Should-BeString -CaseSensitive 'John'
+        }
+
+        It 'uses custom actions registered on a supplied context' {
+            $context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
+            $context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ScriptBlock { "Hello, $($Loom.Value)!" } -NoPassThru
+            Invoke-Loom -Template '{{ var:name | greet:hello }}' -Context $context -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hello, John!'
+        }
+
+        It 'uses the default namespace of a supplied context when -DefaultNamespace is not supplied' {
+            $context = New-LoomContext -DefaultNamespace 'string'
+            Invoke-Loom -Template '{{ random(5) | length }}' -Context $context | Should-BeString -CaseSensitive '5'
+            $context.Defaults.Namespace | Should-BeString -CaseSensitive 'string'
+        }
+
+        It 'uses -DefaultNamespace over the default namespace of a supplied context, without changing the context' {
+            $context = New-LoomContext -DefaultNamespace 'string'
+            Invoke-Loom -Template '{{ add(1, 2) }}' -Context $context -DefaultNamespace 'int' | Should-BeString -CaseSensitive '3'
+            $context.Defaults.Namespace | Should-BeString -CaseSensitive 'string'
+        }
+
+        It 'uses -DefaultNamespace over a supplied context that uses loom, without changing the context' {
+            $context = New-LoomContext
+            Invoke-Loom -Template '{{ random(5) | length }}' -Context $context -DefaultNamespace 'string' | Should-BeString -CaseSensitive '5'
+            $context.Defaults.Namespace | Should-BeString -CaseSensitive 'loom'
+        }
+
+        It 'keeps the default namespace of a supplied context for later calls' {
+            $context = New-LoomContext -DefaultNamespace 'string'
+            Invoke-Loom -Template '{{ add(1, 2) }}' -Context $context -DefaultNamespace 'int' | Out-Null
+            Invoke-Loom -Template '{{ random(5) | length }}' -Context $context | Should-BeString -CaseSensitive '5'
+        }
+
+        It 'uses the depth of a supplied context' {
+            $context = New-LoomContext -Depth 1
+            Invoke-Loom -Template '{{ upper("a") }}' -Context $context | Should-BeString -CaseSensitive 'A'
+            { Invoke-Loom -Template '{{ upper(lower("a")) }}' -Context $context } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 1.'
+        }
+
+        It 'uses -Depth over the depth of a supplied context, without changing the context' {
+            $context = New-LoomContext -Depth 1
+            Invoke-Loom -Template '{{ upper(lower("a")) }}' -Context $context -Depth 2 | Should-BeString -CaseSensitive 'A'
+            $context.Defaults.Depth | Should-Be 1
+        }
+
+        It 'uses the regex timeout of a supplied context' {
+            $context = New-LoomContext -RegexTimeout 100
+            { Invoke-Loom -Template '{{ var:x | matches("^(a+)+$") }}' -Context $context -Variables @{ x = ('a' * 30) + '!' } } | Should-Throw -ExceptionMessage "The 'string:matches' action timed out after 100ms."
+        }
+
+        It 'uses -RegexTimeout over the regex timeout of a supplied context, without changing the context' {
+            $context = New-LoomContext -RegexTimeout 5000
+            { Invoke-Loom -Template '{{ var:x | matches("^(a+)+$") }}' -Context $context -Variables @{ x = ('a' * 30) + '!' } -RegexTimeout 100 } | Should-Throw -ExceptionMessage "The 'string:matches' action timed out after 100ms."
+            $context.Defaults.RegexTimeout | Should-Be 5000
+        }
+
+        It 'uses a regex timeout of 1000ms for a supplied context without one' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('RegexTimeout')
+            { Invoke-Loom -Template '{{ var:x | matches("^(a+)+$") }}' -Context $context -Variables @{ x = ('a' * 30) + '!' } } | Should-Throw -ExceptionMessage "The 'string:matches' action timed out after 1000ms."
+        }
+
+        It 'uses the size limits of a supplied context' {
+            $context = New-LoomContext -MaxStringLength 4 -MaxRangeSize 2
+            { Invoke-Loom -Template '{{ "ab" | string:repeat(3) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'string:repeat' action result would be 6 characters, over the limit of 4."
+            { Invoke-Loom -Template '{{ int:range(3) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'int:range' action result would be 3 items, over the limit of 2."
+        }
+
+        It 'uses -MaxStringLength and -MaxRangeSize over a supplied context, without changing the context' {
+            $context = New-LoomContext -MaxStringLength 4 -MaxRangeSize 2
+            Invoke-Loom -Template '{{ "ab" | string:repeat(3) }}' -Context $context -MaxStringLength 6 | Should-BeString -CaseSensitive 'ababab'
+            Invoke-Loom -Template '{{ int:range(3) | join(",") }}' -Context $context -MaxRangeSize 3 | Should-BeString -CaseSensitive '1,2,3'
+            $context.Defaults.MaxStringLength | Should-Be 4
+            $context.Defaults.MaxRangeSize | Should-Be 2
+        }
+
+        It 'uses the default size limits for a supplied context without them' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('MaxStringLength')
+            $context.Defaults.Remove('MaxRangeSize')
+            { Invoke-Loom -Template '{{ "ab" | string:repeat(250001) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'string:repeat' action result would be 500002 characters, over the limit of 500000."
+            { Invoke-Loom -Template '{{ int:range(5001) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'int:range' action result would be 5001 items, over the limit of 5000."
+        }
+
+        It 'uses a depth of 10 for a supplied context without one' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('Depth')
+            Invoke-Loom -Template "{{ $(('upper(' * 10) + '"a"' + (')' * 10)) }}" -Context $context | Should-BeString -CaseSensitive 'A'
+            { Invoke-Loom -Template "{{ $(('upper(' * 11) + '"a"' + (')' * 11)) }}" -Context $context } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 10.'
+        }
+    }
+
+    Context 'OutFile' {
+        BeforeAll {
+            # in PowerShell 7, the mock loses the attribute that converts 'UTF8' to an [Encoding], so the type is removed
+            Mock -ModuleName Loom -CommandName Out-File -MockWith {} -RemoveParameterType 'Encoding'
+            $outFile = Join-Path $TestDrive 'output.txt'
+        }
+
+        It 'writes the output to the file instead of returning it' {
+            $result = Invoke-Loom -Template 'Hi {{ var:name }}' -Variables @{ name = 'John' } -OutFile $outFile
+
+            $result | Should-BeNull
+            Should-Invoke -CommandName Out-File -ModuleName Loom -Times 1 -Exactly -ParameterFilter {
+                ($FilePath -eq $outFile) -and ($InputObject -ceq 'Hi John')
+            }
+        }
+
+        It 'writes UTF-8 without a trailing newline, replacing any existing file' {
+            Invoke-Loom -Template 'x' -OutFile $outFile
+
+            Should-Invoke -CommandName Out-File -ModuleName Loom -Times 1 -Exactly -ParameterFilter {
+                ($Encoding -match 'UTF8|UTF-8') -and $NoNewline -and $Force
+            }
+        }
+
+        It 'writes the output of a -Path template to the file' {
+            $expected = Get-Content -Path (Join-Path $fixtures 'expected.txt') -Raw
+            Invoke-Loom -Path (Join-Path $fixtures 'template.txt') -Variables @{ name = 'John'; items = @('a', 'b', 'c') } -OutFile $outFile
+
+            Should-Invoke -CommandName Out-File -ModuleName Loom -Times 1 -Exactly -ParameterFilter {
+                ($FilePath -eq $outFile) -and ($InputObject -ceq $expected)
+            }
+        }
+
+        It 'does not write to the file when -OutFile is not supplied' {
+            Invoke-Loom -Template 'x' | Out-Null
+            Should-NotInvoke -CommandName Out-File -ModuleName Loom
+        }
+
+        It 'does not create a file' {
+            Invoke-Loom -Template 'x' -OutFile $outFile
+            Test-Path -Path $outFile | Should-BeFalse
+        }
+    }
+}
+
+Describe 'New-LoomContext' {
+    It 'returns a context with variables, actions, aliases and defaults' {
+        $context = New-LoomContext
+
+        $context | Should-HaveType ([hashtable])
+        $context.Variables | Should-HaveType ([hashtable])
+        $context.Actions | Should-HaveType ([hashtable])
+        $context.Aliases | Should-HaveType ([hashtable])
+        $context.Defaults.Namespace | Should-BeString -CaseSensitive 'loom'
+        $context.Defaults.Depth | Should-Be 10
+        $context.Defaults.RegexTimeout | Should-Be 1000
+        $context.Defaults.MaxStringLength | Should-Be 500000
+        $context.Defaults.MaxRangeSize | Should-Be 5000
+    }
+
+    It 'stores the supplied variables' {
+        $variables = @{ name = 'John' }
+        (New-LoomContext -Variables $variables).Variables | Should-BeSame $variables
+    }
+
+    It 'uses an empty variables hashtable when none are supplied' {
+        (New-LoomContext).Variables.Count | Should-Be 0
+    }
+
+    It 'sets the default namespace' {
+        (New-LoomContext -DefaultNamespace 'string').Defaults.Namespace | Should-BeString -CaseSensitive 'string'
+    }
+
+    It 'throws for an empty default namespace' {
+        { New-LoomContext -DefaultNamespace '' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+
+    It 'sets the depth' {
+        (New-LoomContext -Depth 25).Defaults.Depth | Should-Be 25
+    }
+
+    It 'throws for a depth less than 1' {
+        { New-LoomContext -Depth 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+
+    It 'sets the regex timeout' {
+        (New-LoomContext -RegexTimeout 250).Defaults.RegexTimeout | Should-Be 250
+    }
+
+    It 'throws for a regex timeout less than 1' {
+        { New-LoomContext -RegexTimeout 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+
+    It 'sets the size limits' {
+        $context = New-LoomContext -MaxStringLength 100 -MaxRangeSize 10
+        $context.Defaults.MaxStringLength | Should-Be 100
+        $context.Defaults.MaxRangeSize | Should-Be 10
+    }
+
+    It 'throws for size limits less than 1' {
+        { New-LoomContext -MaxStringLength 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        { New-LoomContext -MaxRangeSize 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+
+    It 'registers the inbuilt <_> namespace' -ForEach @('loom', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is') {
+        (New-LoomContext).Actions.ContainsKey($_) | Should-BeTrue
+    }
+
+    It 'registers the inbuilt <Alias> alias for <Namespace>' -ForEach @(
+        @{ Alias = 'l'; Namespace = 'loom' }
+        @{ Alias = 'v'; Namespace = 'var' }
+        @{ Alias = 'str'; Namespace = 'string' }
+        @{ Alias = 'dbl'; Namespace = 'double' }
+        @{ Alias = 'bl'; Namespace = 'bool' }
+        @{ Alias = 'arr'; Namespace = 'array' }
+        @{ Alias = 'dct'; Namespace = 'dict' }
+    ) {
+        (New-LoomContext).Aliases[$Alias] | Should-BeString -CaseSensitive $Namespace
+    }
+
+    It 'returns independent contexts' {
+        $first = New-LoomContext
+        $second = New-LoomContext
+        $first | Register-LoomNamespace -Namespace 'custom' -NoPassThru
+
+        $second.Actions.ContainsKey('custom') | Should-BeFalse
+    }
+}
+
+Describe 'Register-LoomNamespace' {
+    BeforeEach {
+        $context = New-LoomContext
+    }
+
+    It 'adds an empty namespace' {
+        Register-LoomNamespace -Context $context -Namespace 'custom' -NoPassThru
+
+        $context.Actions['custom'] | Should-HaveType ([hashtable])
+        $context.Actions['custom'].Count | Should-Be 0
+    }
+
+    It 'returns the context by default' {
+        Register-LoomNamespace -Context $context -Namespace 'custom' | Should-BeSame $context
+    }
+
+    It 'returns nothing with -NoPassThru' {
+        Register-LoomNamespace -Context $context -Namespace 'custom' -NoPassThru | Should-BeNull
+    }
+
+    It 'accepts the context from the pipeline' {
+        $context | Register-LoomNamespace -Namespace 'custom' -NoPassThru
+        $context.Actions.ContainsKey('custom') | Should-BeTrue
+    }
+
+    It 'adds an alias for the namespace' {
+        Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'cst' -NoPassThru
+        $context.Aliases['cst'] | Should-BeString -CaseSensitive 'custom'
+    }
+
+    It 'throws when the namespace already exists' {
+        { Register-LoomNamespace -Context $context -Namespace 'string' } | Should-Throw -ExceptionMessage "Namespace 'string' already exists."
+    }
+
+    It 'throws when the alias already exists' {
+        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw -ExceptionMessage "Alias 'str' already exists."
+    }
+
+    It 'does not add the namespace when the alias already exists' {
+        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw
+        $context.Actions.ContainsKey('custom') | Should-BeFalse
+        $context.Aliases['str'] | Should-BeString -CaseSensitive 'string'
+    }
+
+    It 'does not change the aliases when the namespace already exists' {
+        { Register-LoomNamespace -Context $context -Namespace 'string' -Alias 'new' } | Should-Throw
+        $context.Aliases.ContainsKey('new') | Should-BeFalse
+    }
+
+    It 'can register the namespace after a failed attempt' {
+        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw
+        Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'cst' -NoPassThru
+        $context.Aliases['cst'] | Should-BeString -CaseSensitive 'custom'
+    }
+}
+
+Describe 'Register-LoomAction' {
+    BeforeEach {
+        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom' -Alias 'cst'
+    }
+
+    Context 'Registration' {
+        It 'adds a named action with its settings' {
+            $sb = { 'x' }
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType ([string]) -ArgumentType @([int]) -ScriptBlock $sb -NoPassThru
+
+            $action = $context.Actions['custom']['thing']
+            $action.Type | Should-BeString -CaseSensitive 'Filter'
+            $action.ValueType | Should-Be ([string])
+            Should-BeCollection -Actual $action.ArgumentType -Expected @([int])
+            $action.ScriptBlock | Should-BeSame $sb
+        }
+
+        It 'adds a wildcard action when no name is supplied' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Type Property -ScriptBlock { 'x' } -NoPassThru
+            $context.Actions['custom'].ContainsKey('*') | Should-BeTrue
+        }
+
+        It 'replaces an existing action with the same name' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'old' } -NoPassThru
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'new' } -NoPassThru
+
+            Invoke-Loom -Template '{{ custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'new'
+        }
+
+        It 'returns the context by default' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } | Should-BeSame $context
+        }
+
+        It 'returns nothing with -NoPassThru' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } -NoPassThru | Should-BeNull
+        }
+
+        It 'accepts the context from the pipeline' {
+            $context | Register-LoomAction -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } -NoPassThru
+            $context.Actions['custom'].ContainsKey('thing') | Should-BeTrue
+        }
+    }
+
+    Context 'Validation' {
+        It 'throws when the namespace does not exist' {
+            { Register-LoomAction -Context $context -Namespace 'missing' -Name 'thing' -Type Property -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage "Namespace 'missing' does not exist.*"
+        }
+
+        It 'throws for an unknown type' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type 'Nope' -ScriptBlock { 'x' } } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+
+        It 'throws when ValueType is supplied for a <_> action' -ForEach @('Property', 'Function') {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type $_ -ValueType ([string]) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
+        }
+
+        It 'throws when ArgumentType is supplied for a Property action' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ArgumentType @([int]) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType can only be specified for Function and Filter type actions.'
+        }
+    }
+
+    Context 'Invoking registered actions' {
+        It 'invokes a Property action' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'answer' -Type Property -ScriptBlock { 42 } -NoPassThru
+            Invoke-Loom -Template '{{ custom:answer }}' -Context $context | Should-BeString -CaseSensitive '42'
+        }
+
+        It 'invokes an action through the namespace alias' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'answer' -Type Property -ScriptBlock { 42 } -NoPassThru
+            Invoke-Loom -Template '{{ cst:answer }}' -Context $context | Should-BeString -CaseSensitive '42'
+        }
+
+        It 'passes the requested name to a wildcard action as $Loom.Name' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Type Property -ScriptBlock { "name=$($Loom.Name)" } -NoPassThru
+            Invoke-Loom -Template '{{ custom:anything }}' -Context $context | Should-BeString -CaseSensitive 'name=anything'
+        }
+
+        It 'passes the piped value to a Filter action as $Loom.Value' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
+            Invoke-Loom -Template '{{ "hi" | custom:shout }}' -Context $context | Should-BeString -CaseSensitive 'hi!'
+        }
+
+        It 'uses the first argument as the value of a Filter action that is not piped' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ScriptBlock { "$($Loom.Value)!$($Loom.Arguments.Count)" } -NoPassThru
+            Invoke-Loom -Template '{{ custom:shout("hi") }}' -Context $context | Should-BeString -CaseSensitive 'hi!0'
+        }
+
+        It 'passes unevaluated arguments that can be evaluated with Invoke-LoomAst' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -ScriptBlock {
+                $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+                "$($greeting), $($Loom.Value)!"
+            } -NoPassThru
+            Invoke-Loom -Template '{{ var:name | custom:greet(var:greeting | upper) }}' -Context $context -Variables @{ name = 'John'; greeting = 'hi' } | Should-BeString -CaseSensitive 'HI, John!'
+        }
+
+        It 'passes a piped value to a Function action as its first argument' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'sum' -Type Function -ScriptBlock {
+                $total = 0
+                foreach ($arg in $Loom.Arguments) {
+                    $total += Invoke-LoomAst -Ast $arg.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+                }
+                $total
+            } -NoPassThru
+            Invoke-Loom -Template '{{ 1 | custom:sum(2, 3) }}|{{ custom:sum(2, 3) }}' -Context $context | Should-BeString -CaseSensitive '6|5'
+        }
+
+        It 'throws when a Filter action is piped a value that is not its ValueType' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ValueType ([string]) -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
+            { Invoke-Loom -Template '{{ 5 | custom:shout }}' -Context $context } | Should-Throw -ExceptionMessage "Value provided to filter action 'custom:shout' is not of the expected type 'string'*"
+        }
+
+        It 'keeps a single-item collection returned with the comma operator' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'wrap' -Type Filter -ScriptBlock { return , @($Loom.Value) } -NoPassThru
+            Invoke-Loom -Template '{{ "a" | custom:wrap | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'throws the error thrown by an action' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'fail' -Type Property -ScriptBlock { throw 'Custom action failed.' } -NoPassThru
+            { Invoke-Loom -Template '{{ custom:fail }}' -Context $context } | Should-Throw -ExceptionMessage 'Custom action failed.'
+        }
+    }
+}
