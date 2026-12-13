@@ -45,6 +45,96 @@ Describe 'Invoke-Loom' {
         It 'accepts trim markers around an expression' {
             Invoke-Loom -Template '{{- var:x -}}' -Variables @{ x = 'a' } | Should-BeString -CaseSensitive 'a'
         }
+
+        It 'outputs nothing for an empty expression' {
+            Invoke-Loom -Template 'a{{ }}b' | Should-BeString -CaseSensitive 'ab'
+        }
+    }
+
+    Context 'Trim' {
+        It 'trims whitespace before an expression with {{-' {
+            Invoke-Loom -Template "a `t`n`n  {{- 1 }} b" | Should-BeString -CaseSensitive 'a1 b'
+        }
+
+        It 'trims whitespace after an expression with -}}' {
+            Invoke-Loom -Template "a {{ 1 -}} `t`n`n  b" | Should-BeString -CaseSensitive 'a 1b'
+        }
+
+        It 'trims both sides with {{- and -}}' {
+            Invoke-Loom -Template "<tags>`n    {{- var:x -}}`n</tags>" -Variables @{ x = 'web' } | Should-BeString -CaseSensitive '<tags>web</tags>'
+        }
+
+        It 'trims Windows line breaks' {
+            Invoke-Loom -Template "a`r`n`r`n{{- 1 -}}`r`n`r`nb" | Should-BeString -CaseSensitive 'a1b'
+        }
+
+        It 'does not trim without the markers' {
+            Invoke-Loom -Template "a`n {{ 1 }} `nb" | Should-BeString -CaseSensitive "a`n 1 `nb"
+        }
+
+        It 'does not trim the output of the expression' {
+            Invoke-Loom -Template 'x {{- "  a  " -}} y' | Should-BeString -CaseSensitive 'x  a  y'
+        }
+
+        It 'trims text between adjacent expressions' {
+            Invoke-Loom -Template "{{ 1 -}} `n {{- 2 }}" | Should-BeString -CaseSensitive '12'
+        }
+
+        It 'trims at the start and end of the template' {
+            Invoke-Loom -Template "`n {{- 1 -}} `n" | Should-BeString -CaseSensitive '1'
+        }
+
+        It 'joins lines with an empty expression' {
+            Invoke-Loom -Template "a`n{{- -}}`nb" | Should-BeString -CaseSensitive 'ab'
+        }
+
+        It 'trims around expressions that span multiple lines' {
+            Invoke-Loom -Template "a`n{{- int:range(3) |`n    join(`",`") -}}`nb" | Should-BeString -CaseSensitive 'a1,2,3b'
+        }
+
+        It 'treats {{-1 as a trim marker, and {{ -1 as a negative number' {
+            Invoke-Loom -Template 'x {{-1 }} y' | Should-BeString -CaseSensitive 'x1 y'
+            Invoke-Loom -Template 'x {{ -1 }} y' | Should-BeString -CaseSensitive 'x -1 y'
+        }
+
+        It 'only treats a dash touching the braces as a marker' {
+            Invoke-Loom -Template 'x {{ y - }} z' | Should-BeString -CaseSensitive 'x y - z'
+        }
+
+        It 'trims a template file' {
+            $expected = Get-Content -Path (Join-Path $fixtures 'trim-expected.txt') -Raw
+            Invoke-Loom -Path (Join-Path $fixtures 'trim-template.txt') -Variables @{ items = @('a', 'b', 'c') } | Should-BeString -CaseSensitive $expected
+        }
+    }
+
+    Context 'TrimMode' {
+        BeforeAll {
+            $template = "<a>  `n`n    {{- 1 -}}  `n`n</a>"
+        }
+
+        It 'trims all whitespace by default' {
+            Invoke-Loom -Template $template | Should-BeString -CaseSensitive '<a>1</a>'
+        }
+
+        It 'trims all whitespace with All' {
+            Invoke-Loom -Template $template -TrimMode All | Should-BeString -CaseSensitive '<a>1</a>'
+        }
+
+        It 'trims spaces, tabs and one line break with Line' {
+            Invoke-Loom -Template $template -TrimMode Line | Should-BeString -CaseSensitive "<a>  `n1`n</a>"
+        }
+
+        It 'trims one Windows line break with Line' {
+            Invoke-Loom -Template "a`r`n`r`n {{- 1 -}} `r`n`r`nb" -TrimMode Line | Should-BeString -CaseSensitive "a`r`n1`r`nb"
+        }
+
+        It 'trims only spaces and tabs with Space' {
+            Invoke-Loom -Template "<a>`t `n`t {{- 1 -}} `t`n `t</a>" -TrimMode Space | Should-BeString -CaseSensitive "<a>`t `n1`n `t</a>"
+        }
+
+        It 'throws for an unknown trim mode' {
+            { Invoke-Loom -Template 'x' -TrimMode 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
     }
 
     Context 'Input' {
@@ -678,6 +768,23 @@ Describe 'Invoke-Loom' {
             { Invoke-Loom -Template '{{ int:range(5001) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'int:range' action result would be 5001 items, over the limit of 5000."
         }
 
+        It 'uses the trim mode of a supplied context' {
+            $context = New-LoomContext -TrimMode Space
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive "a`n1"
+        }
+
+        It 'uses -TrimMode over the trim mode of a supplied context, without changing the context' {
+            $context = New-LoomContext -TrimMode Space
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context -TrimMode All | Should-BeString -CaseSensitive 'a1'
+            $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'Space'
+        }
+
+        It 'trims all whitespace for a supplied context without a trim mode' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('TrimMode')
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive 'a1'
+        }
+
         It 'uses a depth of 10 for a supplied context without one' {
             $context = New-LoomContext
             $context.Defaults.Remove('Depth')
@@ -744,6 +851,7 @@ Describe 'New-LoomContext' {
         $context.Defaults.RegexTimeout | Should-Be 1000
         $context.Defaults.MaxStringLength | Should-Be 500000
         $context.Defaults.MaxRangeSize | Should-Be 5000
+        $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'All'
     }
 
     It 'stores the supplied variables' {
@@ -783,6 +891,14 @@ Describe 'New-LoomContext' {
         $context = New-LoomContext -MaxStringLength 100 -MaxRangeSize 10
         $context.Defaults.MaxStringLength | Should-Be 100
         $context.Defaults.MaxRangeSize | Should-Be 10
+    }
+
+    It 'sets the trim mode' {
+        (New-LoomContext -TrimMode Line).Defaults.TrimMode | Should-BeString -CaseSensitive 'Line'
+    }
+
+    It 'throws for an unknown trim mode' {
+        { New-LoomContext -TrimMode 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }
 
     It 'throws for size limits less than 1' {

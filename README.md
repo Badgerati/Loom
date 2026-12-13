@@ -50,6 +50,7 @@ This regenerates the function reference and builds the site into `./site`. To pr
 * Expand templates from strings or files, and write the output to files
 * Variables, environment variables, and defaults for missing values
 * Pipelines of actions, such as `var:name | trim | lower`
+* Jinja-style whitespace control, with `{{-` and `-}}`
 * Built-in actions for strings, integers, decimals, booleans, arrays and dictionaries
 * Comparisons, `and`/`or`/`not`, `ternary` and `coalesce`
 * Loop and filter lists with `foreach` and `where`

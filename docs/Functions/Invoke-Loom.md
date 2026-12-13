@@ -9,14 +9,14 @@ Expands a Loom template.
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [<CommonParameters>]
 ```
 
 ### File
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -226,6 +226,30 @@ Aliases:
 Required: False
 Position: Named
 Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it.
+"All" removes all whitespace, including line breaks, like Jinja.
+"Line" removes spaces and tabs,
+plus at most one line break.
+"Space" removes only spaces and tabs.
+The default is "All".
+When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: All
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

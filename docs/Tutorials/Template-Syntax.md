@@ -13,8 +13,60 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 - A `$null` result outputs nothing.
 - An array outputs one item per line.
 
-!!! note
-    `{{-` and `-}}` are reserved for trimming whitespace, but don't do anything yet. To start an expression with a negative number, add a space: `{{ -1 }}`.
+## Whitespace Control
+
+Add a `-` inside the braces to trim the template's whitespace around an expression, like Jinja:
+
+| Marker | Trims |
+|---|---|
+| `{{- ... }}` | Whitespace before the expression |
+| `{{ ... -}}` | Whitespace after the expression |
+| `{{- ... -}}` | Both |
+
+```powershell
+$template = @'
+<tags>
+    {{- var:tags | join(",") -}}
+</tags>
+'@
+
+$template | Invoke-Loom -Variables @{ tags = @('web', 'api') }
+# <tags>web,api</tags>
+```
+
+- Only the template's text is trimmed, never the expression's result.
+- The `-` must touch the braces: `{{-1 }}` trims and outputs `1`, while `{{ -1 }}` is the number -1.
+- An empty `{{- -}}` outputs nothing, so it can join two lines.
+
+### Trim Mode
+
+By default, everything is trimmed, including any number of line breaks. Choose how much with `-TrimMode` on [Invoke-Loom](../Functions/Invoke-Loom.md) or [New-LoomContext](../Functions/New-LoomContext.md):
+
+| Mode | Trims |
+|---|---|
+| `All` | Spaces, tabs and every line break (the default) |
+| `Line` | Spaces and tabs, plus one line break |
+| `Space` | Spaces and tabs only |
+
+```powershell
+$template = @'
+Items:
+
+    {{- var:items | join(", ") }}
+'@
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode All
+# Items:a, b
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Line
+# Items:
+# a, b
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
+# Items:
+#
+# a, b
+```
 
 ## Literals
 

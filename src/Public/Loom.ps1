@@ -53,6 +53,13 @@ error. The default is 5000. When a Context is supplied, the
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
+plus at most one line break. "Space" removes only spaces and tabs. The default is "All". When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
 .EXAMPLE
 'Hello, {{ var:name | default("stranger") }}!' | Invoke-Loom
 
@@ -109,7 +116,12 @@ function Invoke-Loom {
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]
         [int]
-        $MaxRangeSize = 5000
+        $MaxRangeSize = 5000,
+
+        [Parameter()]
+        [ValidateSet('All', 'Line', 'Space')]
+        [string]
+        $TrimMode = 'All'
     )
 
     # retrieve template from file if a path is provided
@@ -124,7 +136,7 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize
+        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -TrimMode $TrimMode
     }
     else {
         foreach ($key in $Variables.Keys) {
@@ -157,18 +169,30 @@ function Invoke-Loom {
             $Context.Defaults.MaxRangeSize = $MaxRangeSize
         }
 
-        # a context built by hand may not have a depth
+        if ($PSBoundParameters.ContainsKey('TrimMode')) {
+            $Context.Defaults.TrimMode = $TrimMode
+        }
+
+        # a context built by hand may not have a depth or trim mode
         if ($null -eq $Context.Defaults.Depth) {
             $Context.Defaults.Depth = 10
         }
+
+        if ([string]::IsNullOrEmpty($Context.Defaults.TrimMode)) {
+            $Context.Defaults.TrimMode = 'All'
+        }
     }
 
-    # tokenise, parse, and render the template
-    $output = ConvertFrom-LoomTemplate -Template $Template | ForEach-Object {
-        #TODO: handle trim logic
+    # tokenise, parse, and render the template - trim markers are applied while tokenising
+    $output = ConvertFrom-LoomTemplate -Template $Template -TrimMode $Context.Defaults.TrimMode | ForEach-Object {
         # if the token is text, return value as-is
         if ($_.Type -ieq 'Text') {
             $_.Value
+        }
+
+        # an empty expression, such as "{{ }}" or "{{- -}}", outputs nothing
+        elseif ([string]::IsNullOrWhiteSpace($_.Value)) {
+            return
         }
 
         # otherwise, convert the expression to an AST and invoke it to get the value
@@ -223,6 +247,11 @@ The maximum length, in characters, of a string built by actions such as "string:
 The maximum number of items in a range built by "int:range" or "double:range". A range with more items throws an
 error. The default is 5000.
 
+.PARAMETER TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
+plus at most one line break. "Space" removes only spaces and tabs. The default is "All".
+
 .EXAMPLE
 $context = New-LoomContext -Variables @{ name = 'John' }
 '{{ var:name | upper }}' | Invoke-Loom -Context $context
@@ -258,7 +287,12 @@ function New-LoomContext {
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]
         [int]
-        $MaxRangeSize = 5000
+        $MaxRangeSize = 5000,
+
+        [Parameter()]
+        [ValidateSet('All', 'Line', 'Space')]
+        [string]
+        $TrimMode = 'All'
     )
 
     # build context
@@ -280,6 +314,7 @@ function New-LoomContext {
             RegexTimeout    = $RegexTimeout
             MaxStringLength = $MaxStringLength
             MaxRangeSize    = $MaxRangeSize
+            TrimMode        = $TrimMode
         }
     }
 

@@ -1,0 +1,6 @@
+<items>
+    {{- var:items | join(",") -}}
+</items>
+<count>
+    {{- var:items | length }}
+</count>
