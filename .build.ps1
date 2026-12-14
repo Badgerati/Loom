@@ -8,9 +8,22 @@ InvokeBuild script for the Loom module. Run it with Invoke-Build from the reposi
 .EXAMPLE
 Invoke-Build
 
+.PARAMETER ApiPassword
+The PowerShell Gallery API key, used by the Deploy task to publish the module.
+
 .EXAMPLE
 Invoke-Build Test
+
+.EXAMPLE
+Invoke-Build Deploy -ApiPassword '<api-key>'
 #>
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'ApiPassword', Justification = 'Publish-Module takes the API key as a string.')]
+# a plain parameter, without [Parameter()]: Invoke-Build adds the script's parameters to its own, and an advanced
+# script's common parameters would clash with them
+param(
+    [string]
+    $ApiPassword
+)
 
 # the versions of the modules and tools the build uses, installed if they're missing
 $Versions = @{
@@ -20,9 +33,10 @@ $Versions = @{
     # generates the function documentation from the comment-based help
     PlatyPS        = '0.14.2'
 
-    # builds the documentation site, with the Material theme
+    # builds the documentation site, with the Material theme, and deploys it as versions with mike
     MkDocs         = '1.6.1'
     MkDocsMaterial = '9.7.7'
+    Mike           = '2.2.0'
 }
 
 function Test-LoomBuildIsWindows {
@@ -217,7 +231,7 @@ task Test TestDeps, {
     assert ($failed -eq 0) "Pester failed: $($result.FailedCount) test(s), $($result.FailedBlocksCount) block(s), $($result.FailedContainersCount) container(s)."
 }
 
-# Synopsis: Install the expected versions of platyPS, mkdocs and mkdocs-material, and pip, if they are missing.
+# Synopsis: Install the expected versions of platyPS, mkdocs, mkdocs-material and mike, and pip, if they are missing.
 task DocsDeps {
     # platyPS
     if (Get-LoomBuildModuleInstalled 'platyPS' $Versions.PlatyPS) {
@@ -239,11 +253,11 @@ task DocsDeps {
         Write-Build Green "pip is installed ($($pip -join ' '))."
     }
 
-    # mkdocs and its theme, with pip - so they're both installed into the same Python
-
+    # mkdocs, its theme, and mike, with pip - so they're all installed into the same Python
     $packages = [ordered]@{
         'mkdocs'          = $Versions.MkDocs
         'mkdocs-material' = $Versions.MkDocsMaterial
+        'mike'            = $Versions.Mike
     }
 
     foreach ($name in $packages.Keys) {
@@ -309,6 +323,61 @@ task DocsHelp DocsDeps, {
 # Synopsis: Build the documentation site with mkdocs.
 task Docs DocsHelp, {
     exec { mkdocs build --config-file (Join-Path $BuildRoot 'mkdocs.yml') }
+}
+
+# Synopsis: Build the documentation as the module's version with mike, and push it to the gh-pages branch.
+task DocsDeploy DocsHelp, {
+    # the version comes from the module manifest
+    $manifest = Import-PowerShellDataFile -Path (Join-Path $BuildRoot 'src/Loom.psd1')
+    $version = $manifest.ModuleVersion
+
+    # "dev" for the develop branch, otherwise "latest" - GitHub Actions checks out a detached HEAD, so use its
+    # branch name there
+    $branch = $env:GITHUB_REF_NAME
+    if ([string]::IsNullOrWhiteSpace($branch)) {
+        $branch = exec { git rev-parse --abbrev-ref HEAD }
+    }
+
+    $alias = 'latest'
+    if ($branch -ieq 'develop') {
+        $alias = 'dev'
+    }
+
+    # fetch gh-pages, if it exists on origin, so mike adds to it - a fresh clone, such as in CI, doesn't have it, and
+    # mike would otherwise start a new gh-pages that can't be pushed
+    $null = git ls-remote --exit-code --heads origin gh-pages
+    if ($LASTEXITCODE -eq 0) {
+        exec { git fetch origin gh-pages --depth=1 }
+    }
+    else {
+        Write-Build Yellow 'There is no gh-pages branch on origin yet, so mike will create it.'
+    }
+
+    Write-Build Green "Deploying the documentation for version $($version), as '$($alias)', from the '$($branch)' branch."
+    exec { mike deploy --config-file (Join-Path $BuildRoot 'mkdocs.yml') --push --update-aliases $version $alias }
+}
+
+# Synopsis: Copy the module from src into a folder named after the module, ready to publish.
+task Package {
+    $packagePath = Join-Path $BuildRoot 'Loom'
+
+    # start from an empty folder, so files removed from src don't linger
+    if (Test-Path -Path $packagePath) {
+        Remove-Item -Path $packagePath -Recurse -Force
+    }
+
+    Copy-Item -Path (Join-Path $BuildRoot 'src') -Destination $packagePath -Recurse -Force
+    Write-Build Green "Packaged the module into $($packagePath)"
+}
+
+# Synopsis: Publish the packaged module to the PowerShell Gallery, with the -ApiPassword API key.
+task Deploy Package, {
+    assert (![string]::IsNullOrWhiteSpace($ApiPassword)) 'The Deploy task needs the PowerShell Gallery API key: Invoke-Build Deploy -ApiPassword <api-key>'
+
+    $manifest = Import-PowerShellDataFile -Path (Join-Path $BuildRoot 'Loom/Loom.psd1')
+    Write-Build Green "Publishing Loom $($manifest.ModuleVersion) to the PowerShell Gallery."
+
+    Publish-Module -Path (Join-Path $BuildRoot 'Loom') -Repository 'PSGallery' -NuGetApiKey $ApiPassword -ErrorAction Stop
 }
 
 # Synopsis: Run the default tasks.

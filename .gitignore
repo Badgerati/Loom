@@ -7,6 +7,7 @@ examples/issue-*
 examples/issues/
 pkg/
 deliverable/
+/Loom/
 .vs/
 
 # Code Runner

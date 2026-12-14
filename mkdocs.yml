@@ -60,6 +60,9 @@ markdown_extensions:
       custom_checkbox: true
 
 extra:
+  # the version selector, for the versions deployed with mike (Invoke-Build DocsDeploy)
+  version:
+    provider: mike
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/badgerati/loom
