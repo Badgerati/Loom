@@ -96,7 +96,8 @@ task DocsHelp {
             $line
         }
 
-        $content = ($lines -join "`n").TrimEnd() + "`n"
+        # CRLF, to match .gitattributes
+        $content = ($lines -join "`r`n").TrimEnd() + "`r`n"
         assert ($content -notmatch '\{\{ (Fill|Insert|Add|Manually)') "Incomplete help in $($file.Name): check the function's comment-based help."
 
         [System.IO.File]::WriteAllText($file.FullName, $content, [System.Text.UTF8Encoding]::new($false))
