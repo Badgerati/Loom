@@ -63,6 +63,8 @@ extra:
   # the version selector, for the versions deployed with mike (Invoke-Build DocsDeploy)
   version:
     provider: mike
+    default: latest
+
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/badgerati/loom
