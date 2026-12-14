@@ -98,7 +98,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'only treats a dash touching the braces as a marker' {
-            Invoke-Loom -Template 'x {{ y - }} z' | Should-BeString -CaseSensitive 'x y - z'
+            Invoke-Loom -Template 'x {{ "y" | str:append(" -") }} z' | Should-BeString -CaseSensitive 'x y - z'
+            { Invoke-Loom -Template 'x {{ "y" - }} z' } | Should-Throw -ExceptionMessage "Unrecognised expression: '`"y`" -'*"
         }
 
         It 'trims a template file' {
@@ -221,8 +222,8 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ [1, 2,] | length }}' | Should-BeString -CaseSensitive '2'
         }
 
-        It 'treats more than one bracketed group as text' {
-            Invoke-Loom -Template '{{ [1][2] }}' | Should-BeString -CaseSensitive '[1][2]'
+        It 'throws for more than one bracketed group' {
+            { Invoke-Loom -Template '{{ [1][2] }}' } | Should-Throw -ExceptionMessage 'Unrecognised expression: ''`[1`]`[2`]''.*'
         }
 
         It 'throws for items of different types: <Template>' -ForEach @(
@@ -237,9 +238,15 @@ Describe 'Invoke-Loom' {
         It 'throws for null items: <Template>' -ForEach @(
             @{ Template = '{{ [1, null] }}' }
             @{ Template = '{{ [1, var:missing] }}' }
-            @{ Template = '{{ [1, , 3] }}' }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item 2 is null, but array items can't be null."
+        }
+
+        It 'throws for empty items: <Template>' -ForEach @(
+            @{ Template = '{{ [1, , 3] }}'; Item = 2 }
+            @{ Template = '{{ [, 1] }}'; Item = 1 }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item $($Item) is empty. Use null for no value, or remove the extra comma."
         }
 
         It 'throws for a piped value' {
@@ -526,16 +533,24 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ "a\"}}" | length }}' | Should-BeString -CaseSensitive '5'
         }
 
-        It 'still closes a block with an unmatched quote, such as an apostrophe' {
-            Invoke-Loom -Template "{{ don't }} after" | Should-BeString -CaseSensitive "don't after"
+        It 'still closes a block with an unmatched quote, such as an apostrophe, and throws for the unclosed string' {
+            { Invoke-Loom -Template "{{ don't }} after" } | Should-Throw -ExceptionMessage "The expression has an unclosed string: 'don't'"
         }
 
         It 'leaves a block with no closing }} as text' {
             Invoke-Loom -Template 'a {{ "b"' | Should-BeString -CaseSensitive 'a {{ "b"'
         }
 
-        It 'keeps empty arguments' {
-            Invoke-Loom -Template '{{ coalesce(null,, "z") }}' | Should-BeString -CaseSensitive 'z'
+        It 'throws for an empty argument: <Template>' -ForEach @(
+            @{ Template = '{{ coalesce(null,, "z") }}'; Message = "Argument 2 of 'coalesce' is empty.*" }
+            @{ Template = '{{ coalesce(, "z") }}'; Message = "Argument 1 of 'coalesce' is empty.*" }
+            @{ Template = '{{ str:append("a", , "b") }}'; Message = "Argument 2 of 'str:append' is empty.*" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'ignores a trailing comma in arguments' {
+            Invoke-Loom -Template '{{ str:upper("a",) }}' | Should-BeString -CaseSensitive 'A'
         }
     }
 
@@ -672,6 +687,38 @@ Describe 'Invoke-Loom' {
 
         It 'does not treat || inside a string as an empty pipeline stage' {
             Invoke-Loom -Template '{{ "a||b" | upper }}' | Should-BeString -CaseSensitive 'A||B'
+        }
+
+        It 'throws for an unquoted string: <Template>' -ForEach @(
+            @{ Template = '{{ hello world }}'; Expression = 'hello world' }
+            @{ Template = '{{ var:user.name }}'; Expression = 'var:user.name' }
+            @{ Template = '{{ env:MY-VAR }}'; Expression = 'env:MY-VAR' }
+            @{ Template = '{{ upper( }}'; Expression = 'upper(' }
+            @{ Template = '{{ .5 }}'; Expression = '.5' }
+            @{ Template = '{{ +1 }}'; Expression = '+1' }
+            @{ Template = '{{ "x" | join(-) }}'; Expression = '-' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Unrecognised expression: '$($Expression)'. Strings must be in quotes, such as `"$($Expression)`"."
+        }
+
+        It 'throws for text outside a string: <Template>' -ForEach @(
+            @{ Template = '{{ "a" "b" }}'; Expression = '"a" "b"' }
+            @{ Template = '{{ "a"b }}'; Expression = '"a"b' }
+            @{ Template = "{{ 'a' 'b' }}"; Expression = "'a' 'b'" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Unrecognised expression: '$($Expression)'. Strings must be in quotes."
+        }
+
+        It 'throws for an unclosed string: <Template>' -ForEach @(
+            @{ Template = '{{ "abc }}'; Expression = '"abc' }
+            @{ Template = '{{ "a" | str:append("b) }}'; Expression = '"b' }
+            @{ Template = '{{ "abc\" }}'; Expression = '"abc\"' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The expression has an unclosed string: '$($Expression)'"
+        }
+
+        It 'keeps an escaped quote inside a string' {
+            Invoke-Loom -Template '{{ "a \" b" }}' | Should-BeString -CaseSensitive 'a \" b'
         }
 
         It 'throws for an unknown namespace' {

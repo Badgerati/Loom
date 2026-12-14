@@ -97,6 +97,66 @@ function Split-LoomExpression {
     return $parts.ToArray()
 }
 
+function Test-LoomQuoted {
+    param(
+        [Parameter()]
+        [string]
+        $Expression
+    )
+
+    # is the whole expression one string - so "a" and 'a "b"' are, but "a" "b" isn't - with the same escaping as
+    # Split-LoomExpression, so \" doesn't end a string
+    if ($Expression.Length -lt 2) {
+        return $false
+    }
+
+    $quote = $Expression[0]
+    if ((($quote -ne '"') -and ($quote -ne "'")) -or ($Expression[$Expression.Length - 1] -ne $quote)) {
+        return $false
+    }
+
+    $isEscaped = $false
+    for ($i = 1; $i -lt $Expression.Length; $i++) {
+        $char = $Expression[$i]
+
+        # the first unescaped closing quote has to be the last character
+        if (!$isEscaped -and ($char -eq $quote)) {
+            return ($i -eq $Expression.Length - 1)
+        }
+
+        $isEscaped = ($char -eq '\')
+    }
+
+    return $false
+}
+
+function Test-LoomUnclosedQuote {
+    param(
+        [Parameter()]
+        [string]
+        $Expression
+    )
+
+    # does the expression end inside a string - such as the apostrophe in "don't"
+    $quote = $null
+    $isEscaped = $false
+
+    foreach ($char in $Expression.ToCharArray()) {
+        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+            if ($null -eq $quote) {
+                $quote = $char
+            }
+            elseif ($char -eq $quote) {
+                $quote = $null
+            }
+        }
+
+        $isEscaped = ($char -eq '\')
+    }
+
+    return ($null -ne $quote)
+}
+
 function Test-LoomEnclosed {
     param(
         [Parameter()]

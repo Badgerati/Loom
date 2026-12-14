@@ -101,6 +101,13 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 
 Literals can only start a pipeline, or be used as arguments.
 
+Strings must be in quotes. Anything that isn't a literal or an action throws an error, rather than being output as text:
+
+```powershell
+'{{ hello world }}' | Invoke-Loom
+# Unrecognised expression: 'hello world'. Strings must be in quotes, such as "hello world".
+```
+
 ### Arrays
 
 Each item in an array is an expression of its own, so it can be a literal, a variable, or a whole pipeline:
@@ -199,3 +206,6 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ var:a | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
 - `{{ "a" | int:add(1) }}`: the value isn't an `[int]`
 - `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
+- `{{ var:user.name }}`: `Unrecognised expression: 'var:user.name'. Strings must be in quotes, ...`
+- `{{ don't }}`: `The expression has an unclosed string: 'don't'`
+- `{{ coalesce(null,, "z") }}`: `Argument 2 of 'coalesce' is empty. Use null for no value, or remove the extra comma.`

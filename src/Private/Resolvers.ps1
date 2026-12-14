@@ -18,9 +18,9 @@ function ConvertTo-LoomResolver {
         return $null
     }
 
-    # quoted literal - ie: "foo" or 'bar'
-    if (($SubExpression -match '(?s)^"(.*)"$') -or ($SubExpression -match "(?s)^'(.*)'$")) {
-        return New-LoomResolverLiteral -Value $Matches[1]
+    # quoted literal - ie: "foo" or 'bar' - but only when the whole subexpression is one string, so not "a" "b"
+    if (Test-LoomQuoted -Expression $SubExpression) {
+        return New-LoomResolverLiteral -Value $SubExpression.Substring(1, $SubExpression.Length - 2)
     }
 
     # integer literal - ie: 123
@@ -51,7 +51,7 @@ function ConvertTo-LoomResolver {
     if (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']') {
         return @{
             Type  = 'Array'
-            Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1))
+            Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1) -Array)
         }
     }
 
@@ -61,14 +61,22 @@ function ConvertTo-LoomResolver {
             Type      = 'Resolver'
             Namespace = $Matches['ns']
             Name      = $Matches['name']
-            Arguments = @(Split-LoomResolverArgument -Arguments $Matches['args'] -MaxDepth $MaxDepth -Level ($Level + 1))
+            Arguments = @(Split-LoomResolverArgument -Arguments $Matches['args'] -MaxDepth $MaxDepth -Level ($Level + 1) -Name ($SubExpression -replace '(?s)\(.*$', ''))
         }
 
         return $obj
     }
 
-    # otherwise, fallback to generic literal
-    return New-LoomResolverLiteral -Value $SubExpression
+    # anything else is an error - strings have to be quoted, so a typo is never output as text
+    if (Test-LoomUnclosedQuote -Expression $SubExpression) {
+        throw "The expression has an unclosed string: '$($SubExpression)'"
+    }
+
+    if ($SubExpression -match '[''"]') {
+        throw "Unrecognised expression: '$($SubExpression)'. Strings must be in quotes."
+    }
+
+    throw "Unrecognised expression: '$($SubExpression)'. Strings must be in quotes, such as `"$($SubExpression)`"."
 }
 
 function New-LoomResolverLiteral {
@@ -96,7 +104,16 @@ function Split-LoomResolverArgument {
 
         [Parameter(Mandatory = $true)]
         [int]
-        $Level
+        $Level,
+
+        # the resolver the arguments belong to, as written - for error messages
+        [Parameter()]
+        [string]
+        $Name,
+
+        # the arguments are the items of an array literal
+        [switch]
+        $Array
     )
 
     # fail before parsing any deeper than the maximum nesting depth
@@ -113,6 +130,15 @@ function Split-LoomResolverArgument {
     $_args = @()
 
     foreach ($argument in @(Split-LoomExpression -Expression $Arguments -Separator ',')) {
+        # an empty argument, such as the gap in "a,, b", is an error - use null for no value
+        if ([string]::IsNullOrWhiteSpace($argument)) {
+            if ($Array) {
+                throw "Array item $($_args.Length + 1) is empty. Use null for no value, or remove the extra comma."
+            }
+
+            throw "Argument $($_args.Length + 1) of '$($Name)' is empty. Use null for no value, or remove the extra comma."
+        }
+
         $_args += @{
             Ast = ConvertTo-LoomAst -Expression $argument -MaxDepth $MaxDepth -Level $Level
         }
