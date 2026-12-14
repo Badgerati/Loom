@@ -32,10 +32,10 @@ See [here](https://badgerati.github.io/Loom/Getting-Started/) to write your firs
 
 All documentation and tutorials for Loom can be [found here](https://badgerati.github.io/Loom).
 
-To build the documentation locally, you'll need PowerShell 7, plus:
+To build the documentation locally, you'll need PowerShell 7 and the [`InvokeBuild`](https://github.com/nightroman/Invoke-Build) module. The build installs these if they're missing - `pip` (and Python, with Chocolatey, brew, apt-get or yum, if there's none), then the pinned versions of:
 
-- The [`InvokeBuild`](https://github.com/nightroman/Invoke-Build) and [`platyPS`](https://github.com/PowerShell/platyPS) modules.
-- [MkDocs](https://www.mkdocs.org) and [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/), installed with `pip install mkdocs mkdocs-material`.
+- The [`platyPS`](https://github.com/PowerShell/platyPS) module.
+- [MkDocs](https://www.mkdocs.org) and [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/), with `pip`.
 
 Then run:
 

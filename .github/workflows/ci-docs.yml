@@ -32,20 +32,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # pip is needed by the build, which installs the pinned mkdocs and mkdocs-material ($Versions in .build.ps1)
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
-      - name: Install MkDocs
-        run: python -m pip install mkdocs mkdocs-material
-
-      # platyPS is pinned to the version the build script imports ($PlatyPSVersion)
-      - name: Install InvokeBuild and platyPS
+      - name: Install InvokeBuild
         run: |
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module -Name InvokeBuild -Scope CurrentUser -Force
-          Install-Module -Name platyPS -RequiredVersion 0.14.2 -Scope CurrentUser -Force
 
+      # installs platyPS, mkdocs and mkdocs-material, if they're missing, then builds the docs
       - name: Build docs
         run: Invoke-Build Docs
