@@ -34,6 +34,8 @@
         'New-LoomContext',
         'Register-LoomAction',
         'Register-LoomNamespace',
+        'New-LoomArgumentType',
+        'Invoke-LoomArgument',
         'Invoke-LoomAst',
         'ConvertTo-LoomString',
         'Approve-LoomNamespace',

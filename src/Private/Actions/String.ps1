@@ -25,35 +25,21 @@ function Register-LoomActionStringFunction {
 
     $Parameters.Type = 'Function'
 
-    Register-LoomAction @Parameters -Name 'random' -ScriptBlock {
-        if ($Loom.Arguments.Count -gt 2) {
-            throw "The 'string:random' action only accepts 1 or 2 arguments."
-        }
-
+    Register-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([int])
+    ) -ScriptBlock {
         # default length is 8
         $minLength = 8
         $maxLength = 8
 
-        # 2 args means we have arg=min and arg=max supplied
+        # 2 args means we have arg=min and arg=max supplied, and 1 arg means we only have arg=min/max supplied
         if ($Loom.Arguments.Count -eq 2) {
-            $result = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if (![int]::TryParse($result, [ref]$minLength)) {
-                throw "The 'string:random' action argument must evaluate to a valid integer: $($result)"
-            }
-
-            $result = Invoke-LoomAst -Ast $Loom.Arguments[1].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if (![int]::TryParse($result, [ref]$maxLength)) {
-                throw "The 'string:random' action argument must evaluate to a valid integer: $($result)"
-            }
+            $minLength = $Loom.Arguments[0]
+            $maxLength = $Loom.Arguments[1]
         }
-
-        # 1 arg means we only have arg=min/max supplied
         elseif ($Loom.Arguments.Count -eq 1) {
-            $result = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if (![int]::TryParse($result, [ref]$maxLength)) {
-                throw "The 'string:random' action argument must evaluate to a valid integer: $($result)"
-            }
-            $minLength = $maxLength
+            $minLength = $Loom.Arguments[0]
+            $maxLength = $Loom.Arguments[0]
         }
 
         if ($minLength -lt 0) {
@@ -78,20 +64,11 @@ function Register-LoomActionStringFunction {
         return [string]::new($letters)
     }
 
-    Register-LoomAction @Parameters -Name 'newline' -ScriptBlock {
-        if ($Loom.Arguments.Count -gt 1) {
-            throw "The 'string:newline' action only accepts a single argument."
-        }
-
+    Register-LoomAction @Parameters -Name 'newline' -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([int]) -Default 1
+    ) -ScriptBlock {
         # one line break by default, or a number of them
-        $count = 1
-        if ($Loom.Arguments.Count -eq 1) {
-            $count = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if ($count -isnot [int]) {
-                throw "The 'string:newline' action argument must evaluate to an integer."
-            }
-        }
-
+        $count = $Loom.Arguments[0]
         if ($count -lt 0) {
             throw "The 'string:newline' action argument must be zero or more."
         }
@@ -111,7 +88,19 @@ function Register-LoomActionStringFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = ([string])
+    $Parameters.ValueType = (New-LoomArgumentType -Type ([string]))
+
+    $stringArgument = @{
+        MinArguments = 1
+        MaxArguments = 1
+        ArgumentType = (New-LoomArgumentType -Type ([string]))
+    }
+
+    $intArgument = @{
+        MinArguments = 1
+        MaxArguments = 1
+        ArgumentType = (New-LoomArgumentType -Type ([int]))
+    }
 
     Register-LoomAction @Parameters -Name 'upper' -ScriptBlock {
         return $Loom.Value.ToUpperInvariant()
@@ -129,42 +118,16 @@ function Register-LoomActionStringFilter {
         return $Loom.Value.Trim()
     }
 
-    Register-LoomAction @Parameters -Name 'contains' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:contains' action requires exactly one argument."
-        }
-
-        $substring = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($substring -isnot [string]) {
-            throw "The 'string:contains' action argument must evaluate to a string."
-        }
-
-        return $Loom.Value.Contains($substring)
+    Register-LoomAction @Parameters @stringArgument -Name 'contains' -ScriptBlock {
+        return $Loom.Value.Contains($Loom.Arguments[0])
     }
 
-    Register-LoomAction @Parameters -Name 'matches' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:matches' action requires exactly one argument."
-        }
-
-        $pattern = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($pattern -isnot [string]) {
-            throw "The 'string:matches' action argument must evaluate to a string."
-        }
-
-        return Test-LoomRegexMatch -Value $Loom.Value -Pattern $pattern -Context $Loom.Context -ActionName 'string:matches'
+    Register-LoomAction @Parameters @stringArgument -Name 'matches' -ScriptBlock {
+        return Test-LoomRegexMatch -Value $Loom.Value -Pattern $Loom.Arguments[0] -Context $Loom.Context -ActionName 'string:matches'
     }
 
-    Register-LoomAction @Parameters -Name 'get' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:get' action requires exactly one argument."
-        }
-
-        $index = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($index -isnot [int]) {
-            throw "The 'string:get' action argument must evaluate to an integer."
-        }
-
+    Register-LoomAction @Parameters @intArgument -Name 'get' -ScriptBlock {
+        $index = $Loom.Arguments[0]
         if (($index -ge $Loom.Value.Length) -or ($index -lt - $Loom.Value.Length)) {
             return $null
         }
@@ -173,82 +136,40 @@ function Register-LoomActionStringFilter {
         return [string]$Loom.Value[$index]
     }
 
-    Register-LoomAction @Parameters -Name 'split' -ScriptBlock {
-        if ($Loom.Arguments.Count -gt 1) {
-            throw "The 'string:split' action only accepts a single argument."
-        }
-
-        $separator = ' '
-        if ($Loom.Arguments.Count -eq 1) {
-            $separator = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if ($separator -isnot [string]) {
-                throw "The 'string:split' action argument must evaluate to a string."
-            }
-        }
-
-        return , $Loom.Value.Split($separator)
+    Register-LoomAction @Parameters -Name 'split' -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([string]) -Default ' '
+    ) -ScriptBlock {
+        return , $Loom.Value.Split($Loom.Arguments[0])
     }
 
     Register-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
         return [string]::IsNullOrEmpty($Loom.Value)
     }
 
-    Register-LoomAction @Parameters -Name 'append' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:append' action requires exactly one argument."
-        }
-
-        $append = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return "$($Loom.Value)$($append)"
+    Register-LoomAction @Parameters @stringArgument -Name 'append' -ScriptBlock {
+        return "$($Loom.Value)$($Loom.Arguments[0])"
     }
 
-    Register-LoomAction @Parameters -Name 'prepend' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:prepend' action requires exactly one argument."
-        }
-
-        $prepend = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return "$($prepend)$($Loom.Value)"
+    Register-LoomAction @Parameters @stringArgument -Name 'prepend' -ScriptBlock {
+        return "$($Loom.Arguments[0])$($Loom.Value)"
     }
 
-    Register-LoomAction @Parameters -Name 'wrap' -ScriptBlock {
-        if ($Loom.Arguments.Count -lt 1) {
-            throw "The 'string:wrap' action requires at least 1 argument."
-        }
+    Register-LoomAction @Parameters -Name 'wrap' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+    ) -ScriptBlock {
+        # if 2 args, we have a left and right wrapper supplied, and if 1 arg, we use the same wrapper for both sides
+        $left = $Loom.Arguments[0]
+        $right = $Loom.Arguments[0]
 
-        if ($Loom.Arguments.Count -gt 2) {
-            throw "The 'string:wrap' action requires at most 2 arguments."
-        }
-
-        $left = [string]::Empty
-        $right = [string]::Empty
-
-        # if 2 args, we have a left and right wrapper supplied
         if ($Loom.Arguments.Count -eq 2) {
-            $left = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            $right = Invoke-LoomAst -Ast $Loom.Arguments[1].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        }
-
-        # if 1 arg, we use the same wrapper for both sides
-        elseif ($Loom.Arguments.Count -eq 1) {
-            $wrapper = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            $left = $wrapper
-            $right = $wrapper
+            $right = $Loom.Arguments[1]
         }
 
         return "$($left)$($Loom.Value)$($right)"
     }
 
-    Register-LoomAction @Parameters -Name 'repeat' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:repeat' action requires exactly one argument."
-        }
-
-        $times = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($times -isnot [int]) {
-            throw "The 'string:repeat' action argument must evaluate to an integer."
-        }
-
+    Register-LoomAction @Parameters @intArgument -Name 'repeat' -ScriptBlock {
+        $times = $Loom.Arguments[0]
         if ($times -lt 0) {
             throw "The 'string:repeat' action argument must be zero or more."
         }
@@ -257,16 +178,8 @@ function Register-LoomActionStringFilter {
         return ($Loom.Value * $times)
     }
 
-    Register-LoomAction @Parameters -Name 'indent' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'string:indent' action requires exactly one argument."
-        }
-
-        $spaces = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($spaces -isnot [int]) {
-            throw "The 'string:indent' action argument must evaluate to an integer."
-        }
-
+    Register-LoomAction @Parameters @intArgument -Name 'indent' -ScriptBlock {
+        $spaces = $Loom.Arguments[0]
         if ($spaces -lt 0) {
             throw "The 'string:indent' action argument must be zero or more."
         }

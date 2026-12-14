@@ -61,7 +61,8 @@ Full syntax is in `docs/Tutorials/Template-Syntax.md`; these are the rules the c
 - **Action types:** each action is registered as one of:
   - `Property`: only at the start of a pipeline, with no arguments (for example `var:name`, `env:PATH`, `each:value`).
   - `Function`: when piped, the piped value becomes the first argument (`10 | string:random` is the same as `string:random(10)`).
-  - `Filter`: works on the piped value. When not piped, its first argument becomes the value (`upper(var:x)` is the same as `var:x | upper`). An optional `ValueType` is enforced, and a mismatch throws.
+  - `Filter`: works on the piped value. When not piped, its first argument becomes the value (`upper(var:x)` is the same as `var:x | upper`). An optional `ValueType` (from `New-LoomArgumentType`, never lazy) is enforced like an argument's rules: a mismatch, or `$null` without `-AllowNull`, throws; its default is used only when there's no value at all.
+- **Arguments:** declared on `Register-LoomAction` with `-MinArguments`/`-MaxArguments` (both default 0) and `-ArgumentType` (entries from `New-LoomArgumentType`: `-Type` (any of), `-AllowNull`, `-Default`, `-Lazy`; the last entry repeats). `Invoke-LoomResolverAction` checks the count before evaluating anything, then evaluates and checks each argument (`src/Private/Arguments.ps1`) and adds defaults, so `$Loom.Arguments` holds values. Lazy arguments stay `@{ Ast = ... }` and are evaluated with `Invoke-LoomArgument`, which applies the same checks. Generic `loom` filters route with `Resolve-LoomActionByType -ArgumentValues`, so arguments are never evaluated twice and the target's rules still apply.
 - **Type strictness:** values are not converted implicitly. Use `as:*` to convert and `is:*` to test (for example `int:add` only accepts an `[int]`).
 - **Generic `loom` filters** (`upper`, `length`, `join`, `contains` and others) send the value to the namespace that matches its type (`string`, `array` or `dict`) through `Resolve-LoomActionByType`.
 - **Namespaces and aliases:** `loom` (`l`), `var` (`v`), `env`, `each`, `string` (`str`), `int`, `double` (`dbl`), `bool` (`bl`), `array` (`arr`), `dict` (`dct`), `as`, `is`.
@@ -74,21 +75,11 @@ Full syntax is in `docs/Tutorials/Template-Syntax.md`; these are the rules the c
 
 ## Writing actions
 
-- Actions run with `ScriptBlock.InvokeWithContext`, so `$Loom` is the only variable passed in. Don't rely on local variables of `Invoke-LoomResolverAction`.
-- An action's scriptblock reads everything from a `$Loom` hashtable:
-  - `Value`: the piped value. It is removed for `Function` actions.
-  - `Arguments`: an array of `@{ Ast = ... }`. Arguments are **unevaluated**: evaluate one with `Invoke-LoomAst -Ast $Loom.Arguments[i].Ast -Context $Loom.Context -Metadata $Loom.Metadata`.
-  - `Context`: the context, holding `Variables`, `Actions`, `Aliases` and `Defaults`.
-  - `Namespace`: the resolved namespace.
-  - `Metadata`: per-pipeline state, such as `Value` and `Index` set by `foreach` and `where` for `each:*`.
-  - `Name`: the requested action name, set only for wildcard (`*`) actions such as `var:*` and `env:*`.
-- **Return collections with the comma operator** (`return , $collection`, or `return , @(...)` for collected results), and pass values through the same way (`return , $Loom.Value`). PowerShell unrolls collections on return, so without the comma a single-item collection becomes its item. The engine passes each stage's result on as one object, and `Invoke-LoomAst` returns it the same way.
+Use the `write-action` skill to add or change an action or namespace. Rules for any code that runs actions:
+
+- Actions run with `ScriptBlock.InvokeWithContext`, so `$Loom` is the only variable passed in (`Value`, `Arguments`, `ArgumentTypes`, `Context`, `Namespace`, `Action`, `Metadata`, and `Name` for wildcards). Don't rely on local variables of `Invoke-LoomResolverAction`.
+- **Return collections with the comma operator** (`return , $collection`, `return , @(...)`, `return , $Loom.Value`). PowerShell unrolls collections on return, so without the comma a single-item collection becomes its item. The engine passes each stage's result on as one object, and `Invoke-LoomAst` and `Invoke-LoomArgument` return it the same way.
 - **Arrays:** use `Test-LoomArray` for "is this an array". It's true for collections, but not strings or dictionaries, which are also `IEnumerable`.
-- Validate the argument count and the type of each evaluated argument, and throw a clear message that names the action (for example `"The 'string:repeat' action requires exactly one argument."`).
-- To add a namespace:
-  1. Create `src/Private/Actions/<Namespace>.ps1` with a `Register-LoomAction<Namespace>` function that calls `Register-LoomNamespace` (optionally with `-Alias`), then one `Register-LoomAction<Namespace><Type>` helper per action type.
-  2. Call it from `Register-LoomActionInbuilt` in `src/Private/Actions.ps1`.
-- Users add their own namespaces and actions with the public `Register-LoomNamespace` and `Register-LoomAction` on a context from `New-LoomContext`, and pass it with `Invoke-Loom -Context`.
 
 ## Compatibility
 

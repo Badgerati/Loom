@@ -16,14 +16,16 @@ Each stage is invoked in order, with the result of one
 stage passed as the value of the next, and the result of the final stage is returned.
 Returns $null when there is
 nothing to evaluate.
-This is mainly used inside action script blocks to evaluate an action's arguments, which are
-passed to actions unevaluated.
+
+Actions get their arguments already evaluated.
+To evaluate an action's lazy argument, use Invoke-LoomArgument, which
+also checks the argument's rules.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
-Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -ScriptBlock {
+Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
     $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
     "$($greeting), $($Loom.Value)!"
 } -NoPassThru
@@ -32,7 +34,7 @@ Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Fil
 ## PARAMETERS
 
 ### -Ast
-The parsed expression pipeline to evaluate, for example an argument's Ast from $Loom.Arguments.
+The parsed expression pipeline to evaluate, for example a lazy argument's Ast from $Loom.Arguments.
 
 ```yaml
 Type: Hashtable[]

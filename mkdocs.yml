@@ -95,7 +95,9 @@ nav:
       - Deny-LoomAction: Functions/Deny-LoomAction.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
       - Invoke-Loom: Functions/Invoke-Loom.md
+      - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
       - Invoke-LoomAst: Functions/Invoke-LoomAst.md
+      - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md

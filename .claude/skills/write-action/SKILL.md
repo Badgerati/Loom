@@ -1,0 +1,54 @@
+---
+name: write-action
+description: How to add or change a Loom action or namespace (built-in actions in src/Private/Actions, or the custom-action docs and examples) - registering it, declaring its arguments with MinArguments, MaxArguments and New-LoomArgumentType, lazy arguments, return values, tests and docs. Use when adding, changing or reviewing an action.
+---
+
+# Write an action
+
+Built-in actions live in `src/Private/Actions/<Namespace>.ps1`, one file per namespace. Look at a similar action in the same file first and match it.
+
+## Register it
+
+```powershell
+Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+    New-LoomArgumentType -Type ([int])
+    New-LoomArgumentType -Type ([string]) -Default ' '
+) -ScriptBlock {
+    $Loom.Value.PadLeft($Loom.Arguments[0], [char]$Loom.Arguments[1])
+}
+```
+
+- **Type:** `Property` (starts a pipeline, no arguments, such as `var:*`), `Function` (a piped value becomes argument 1), or `Filter` (works on `$Loom.Value`; when not piped, argument 1 becomes the value). Filters can set `-ValueType`, built with `New-LoomArgumentType` like an argument (not `-Lazy`; a `-Default` is used only when there's no value at all). Without `-AllowNull`, a `$null` value throws. In the namespace files, the type and `ValueType` come from `$Parameters`, set once per `Register-LoomAction<Namespace><Type>` helper.
+- **Count:** `-MinArguments` and `-MaxArguments` both default to 0, so declare any arguments. Use `([int]::MaxValue)` for no limit. The count is checked before anything is evaluated.
+- **Rules:** `-ArgumentType` takes one `New-LoomArgumentType` entry per position, and **the last entry repeats** for any arguments after it. Options:
+  - `-Type`: the allowed types (any of them), such as `([double]), ([int])`. Left out, any type is allowed. Stay type-strict: don't accept a `[string]` and parse it.
+  - `-AllowNull`: otherwise `$null` throws. Needed for comparisons (`eq(null)`) and arguments passed through to another action.
+  - `-Default`: makes the argument optional, and its value is added to `$Loom.Arguments`. Defaults must come last, after `-MinArguments`. Don't use defaults when the number of arguments changes what they mean (such as `range(end)` versus `range(start, end)`). Declare the types, then branch on `$Loom.Arguments.Count`.
+  - `-Lazy`: the argument stays `@{ Ast = ... }`. Use it when the argument is evaluated per item (`foreach`, `where`), or only sometimes (`ternary`, `default`, `coalesce`, `and`, `or`). Evaluate it with `Invoke-LoomArgument -Loom $Loom -Index $i`, which uses the current `$Loom.Metadata` and applies the same checks. Lazy arguments usually need `-AllowNull`.
+- Share an entry or a splat between actions with the same arguments (see `$intArgument` in `Int.ps1`).
+
+## The script block
+
+- Read everything from `$Loom`: `Value`, `Arguments` (values), `Context`, `Namespace`, `Action` (`'ns:name'`), `Metadata`, and `Name` for wildcards. It's the only variable passed in.
+- Don't re-check what the declaration covers (count, types, null). Only check value ranges (zero or more, min ≤ max, not zero for division). Throw a message that names the action: `"The 'string:repeat' action argument must be zero or more."`
+- Return collections with the comma operator (`return , $result`, `return , $Loom.Value`).
+- Use `Test-LoomArray` for "is this an array", `Test-LoomRegexMatch` for any regex, and `Assert-LoomSizeLimit` before building output whose size comes from an argument (see CLAUDE.md).
+- To pass the work to the namespace that matches the value's type (as the generic `loom` filters do), call `Resolve-LoomActionByType -Name '<name>' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context`. It passes the values on without evaluating them again, and skips access checks. Declare the router's arguments with `-AllowNull` and no `-Type`, so the target action's rules give the error.
+
+## A new namespace
+
+1. Create `src/Private/Actions/<Namespace>.ps1` with a `Register-LoomAction<Namespace>` function that calls `Register-LoomNamespace` (optionally with `-Alias`), then one `Register-LoomAction<Namespace><Type>` helper per action type.
+2. Call it from `Register-LoomActionInbuilt` in `src/Private/Actions.ps1`.
+3. Add it to the namespace list in CLAUDE.md and `docs/Tutorials/Template-Syntax.md`, and give it a page in `docs/Tutorials/Namespaces/` and the mkdocs nav.
+
+## Tests and docs
+
+- Test in `tests/unit/Loom.Tests.ps1` through `Invoke-Loom`:
+  - the result;
+  - the count error, if the action takes arguments;
+  - each argument's type and null errors;
+  - any defaults;
+  - your own range errors.
+- Run the tests under `pwsh` and `powershell.exe`, and run PSScriptAnalyzer.
+- Document the action on its namespace page in `docs/Tutorials/Namespaces/`, with a run-checked example.
+- For a change to how custom actions are written, update `docs/Tutorials/Custom-Actions.md`, `examples/Custom-Actions.ps1`, and the `Register-LoomAction`, `New-LoomArgumentType` and `Invoke-LoomArgument` help.

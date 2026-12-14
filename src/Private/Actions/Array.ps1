@@ -23,11 +23,11 @@ function Register-LoomActionArrayFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = ([System.Collections.IEnumerable])
+    $Parameters.ValueType = (New-LoomArgumentType -Type ([array]))
 
     Register-LoomAction @Parameters -Name 'upper' -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
-            , (Resolve-LoomActionByType -Name 'upper' -Value $item -Arguments $Loom.Arguments -Context $Loom.Context)
+            , (Resolve-LoomActionByType -Name 'upper' -Value $item -Context $Loom.Context)
         }
 
         return , @($results)
@@ -35,48 +35,28 @@ function Register-LoomActionArrayFilter {
 
     Register-LoomAction @Parameters -Name 'lower' -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
-            , (Resolve-LoomActionByType -Name 'lower' -Value $item -Arguments $Loom.Arguments -Context $Loom.Context)
+            , (Resolve-LoomActionByType -Name 'lower' -Value $item -Context $Loom.Context)
         }
 
         return , @($results)
     }
 
-    Register-LoomAction @Parameters -Name 'contains' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'array:contains' action requires exactly one argument."
-        }
-
-        $itemToFind = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -ccontains $itemToFind
+    Register-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -AllowNull
+    ) -ScriptBlock {
+        return $Loom.Value -ccontains $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'matches' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'array:matches' action requires exactly one argument."
-        }
-
-        $pattern = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($pattern -isnot [string]) {
-            throw "The 'array:matches' action argument must evaluate to a string."
-        }
-
-        return Test-LoomRegexMatch -Value @($Loom.Value) -Pattern $pattern -Context $Loom.Context -ActionName 'array:matches'
+    Register-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+    ) -ScriptBlock {
+        return Test-LoomRegexMatch -Value @($Loom.Value) -Pattern $Loom.Arguments[0] -Context $Loom.Context -ActionName 'array:matches'
     }
 
-    Register-LoomAction @Parameters -Name 'join' -ScriptBlock {
-        if ($Loom.Arguments.Count -gt 1) {
-            throw "The 'array:join' action only accepts a single argument."
-        }
-
-        $separator = ' '
-        if ($Loom.Arguments.Count -eq 1) {
-            $separator = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if ($separator -isnot [string]) {
-                throw "The 'array:join' action argument must evaluate to a string."
-            }
-        }
-
-        return ($Loom.Value | ForEach-Object { ConvertTo-LoomString -Value $_ }) -join $separator
+    Register-LoomAction @Parameters -Name 'join' -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([string]) -Default ' '
+    ) -ScriptBlock {
+        return ($Loom.Value | ForEach-Object { ConvertTo-LoomString -Value $_ }) -join $Loom.Arguments[0]
     }
 
     Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
@@ -87,16 +67,10 @@ function Register-LoomActionArrayFilter {
         return ($Loom.Value.Count -eq 0)
     }
 
-    Register-LoomAction @Parameters -Name 'get' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'array:get' action requires exactly one argument."
-        }
-
-        $index = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($index -isnot [int]) {
-            throw "The 'array:get' action argument must evaluate to an integer."
-        }
-
+    Register-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([int])
+    ) -ScriptBlock {
+        $index = $Loom.Arguments[0]
         if (($index -ge $Loom.Value.Count) -or ($index -lt - $Loom.Value.Count)) {
             return $null
         }

@@ -367,12 +367,16 @@ Register-LoomNamespace first. An action is one of three types:
 - Function: used anywhere and can take arguments. A piped value becomes its first argument, so
   "10 | string:random" is the same as "string:random(10)".
 - Filter: used anywhere and can take arguments. It works on the piped value; when nothing is piped, its first
-  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value can be
-  restricted to a type with ValueType.
+  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value's rules can be
+  set with ValueType.
 
-The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, and Metadata
-keys, plus Name for wildcard actions. Arguments are not evaluated: evaluate one with
-Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata.
+Actions take no arguments by default. Declare how many they take with MinArguments and MaxArguments, and the rules
+for each one with ArgumentType. Loom checks the count, evaluates each argument, and checks its type before the action
+runs, so the action doesn't need to.
+
+The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
+("namespace:name") keys, plus Name for wildcard actions. Arguments holds the evaluated arguments, plus the default of
+any that weren't supplied. A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.
 
 .PARAMETER Context
 The context to register the action in. Can be piped in.
@@ -388,11 +392,22 @@ requested name is available as $Loom.Name.
 The type of action: Property, Function, or Filter.
 
 .PARAMETER ValueType
-The type a Filter action's value must be. A value of any other type throws an error. Only valid for Filter actions.
+The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+default when there's no value (nothing piped, and no arguments). A value that breaks them throws an error before the
+action runs. It can't be lazy, as the value is always evaluated. When omitted, the value can be anything, including
+null. Only valid for Filter actions.
+
+.PARAMETER MinArguments
+The fewest arguments the action takes, from 0 (the default). Fewer throws an error. For a Function, a piped value
+counts as the first argument; for a Filter, the value isn't an argument.
+
+.PARAMETER MaxArguments
+The most arguments the action takes, from 0 (the default). More throws an error. Use [int]::MaxValue for no limit.
 
 .PARAMETER ArgumentType
-The types of the action's arguments. Only valid for Function and Filter actions. This is stored but not yet
-enforced.
+The rules for each argument, by position, created with New-LoomArgumentType: its types, whether it can be null, its
+default, and whether it's evaluated lazily. The last entry also applies to any arguments after it. Arguments without
+an entry can be any type, but not null. Only valid for Function and Filter actions.
 
 .PARAMETER ScriptBlock
 The logic of the action. Its output is the action's result.
@@ -402,10 +417,20 @@ When supplied, the context is not returned.
 
 .EXAMPLE
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType ([string]) -ScriptBlock {
+$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
     "Hello, $($Loom.Value)!"
 } -NoPassThru
 '{{ var:name | greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+
+.EXAMPLE
+$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
+$context | Register-LoomAction -Namespace 'greet' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+    New-LoomArgumentType -Type ([string])
+    New-LoomArgumentType -Type ([string]) -Default '!'
+) -ScriptBlock {
+    "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
+} -NoPassThru
+'{{ var:name | greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 
 .EXAMPLE
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'setting'
@@ -436,12 +461,22 @@ function Register-LoomAction {
         $Type,
 
         [Parameter()]
-        [type]
+        [hashtable]
         $ValueType = $null,
 
         [Parameter()]
+        [ValidateRange(0, [int]::MaxValue)]
+        [int]
+        $MinArguments = 0,
+
+        [Parameter()]
+        [ValidateRange(0, [int]::MaxValue)]
+        [int]
+        $MaxArguments = 0,
+
+        [Parameter()]
         [ValidateNotNull()]
-        [type[]]
+        [hashtable[]]
         $ArgumentType = @(),
 
         [Parameter(Mandatory = $true)]
@@ -457,9 +492,49 @@ function Register-LoomAction {
         throw 'ValueType can only be specified for Filter type actions.'
     }
 
-    # argument types are only for functions and filters
-    if (($Type -eq 'Property') -and ($ArgumentType.Length -gt 0)) {
-        throw 'ArgumentType can only be specified for Function and Filter type actions.'
+    if ($null -ne $ValueType) {
+        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ValueType)) {
+            throw 'ValueType was not created with New-LoomArgumentType.'
+        }
+
+        if ($ValueType.Lazy) {
+            throw 'ValueType cannot be lazy, as the value is always evaluated.'
+        }
+    }
+
+    # arguments are only for functions and filters
+    if (($Type -eq 'Property') -and (($MinArguments -gt 0) -or ($MaxArguments -gt 0) -or ($ArgumentType.Length -gt 0))) {
+        throw 'Property type actions cannot take arguments, so MinArguments, MaxArguments and ArgumentType cannot be specified.'
+    }
+
+    if ($MinArguments -gt $MaxArguments) {
+        throw "MinArguments ($($MinArguments)) cannot be more than MaxArguments ($($MaxArguments))."
+    }
+
+    if ($ArgumentType.Length -gt $MaxArguments) {
+        throw "There are more ArgumentType entries ($($ArgumentType.Length)) than MaxArguments ($($MaxArguments))."
+    }
+
+    # each entry must come from New-LoomArgumentType, and arguments with a default must come last
+    $firstDefault = -1
+    for ($i = 0; $i -lt $ArgumentType.Length; $i++) {
+        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ArgumentType[$i])) {
+            throw "ArgumentType entry $($i + 1) was not created with New-LoomArgumentType."
+        }
+
+        if ($ArgumentType[$i].HasDefault) {
+            if ($firstDefault -lt 0) {
+                $firstDefault = $i
+            }
+        }
+        elseif ($firstDefault -ge 0) {
+            throw "ArgumentType entry $($i + 1) has no default, but comes after entry $($firstDefault + 1), which has one. Arguments with a default must come last."
+        }
+    }
+
+    # a default is only used when its argument isn't supplied, which MinArguments can rule out
+    if (($firstDefault -ge 0) -and ($MinArguments -gt $firstDefault)) {
+        throw "MinArguments ($($MinArguments)) means argument $($firstDefault + 1) is always supplied, so its default would never be used."
     }
 
     # check namespace exists
@@ -476,6 +551,8 @@ function Register-LoomAction {
         ScriptBlock  = $ScriptBlock
         Type         = $Type
         ValueType    = $ValueType
+        MinArguments = $MinArguments
+        MaxArguments = $MaxArguments
         ArgumentType = $ArgumentType
     }
 

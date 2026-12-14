@@ -8,9 +8,12 @@ function Resolve-LoomActionByType {
         [object]
         $Value,
 
+        # the generic action's arguments, already evaluated - so they aren't evaluated again
         [Parameter()]
-        [hashtable[]]
-        $Arguments,
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [object[]]
+        $ArgumentValues = @(),
 
         [Parameter()]
         [hashtable]
@@ -22,12 +25,12 @@ function Resolve-LoomActionByType {
     )
 
     $params = @{
-        Name       = $Name
-        Value      = $Value
-        Arguments  = $Arguments
-        Context    = $Context
-        InPipeline = $true
-        Internal   = $true
+        Name           = $Name
+        Value          = $Value
+        ArgumentValues = $ArgumentValues
+        Context        = $Context
+        InPipeline     = $true
+        Internal       = $true
     }
 
     # strings and dictionaries first, because they're also IEnumerable

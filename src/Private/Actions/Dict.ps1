@@ -23,7 +23,13 @@ function Register-LoomActionDictFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = ([System.Collections.IDictionary])
+    $Parameters.ValueType = (New-LoomArgumentType -Type ([System.Collections.IDictionary]))
+
+    $keyArgument = @{
+        MinArguments = 1
+        MaxArguments = 1
+        ArgumentType = (New-LoomArgumentType -Type ([string]))
+    }
 
     Register-LoomAction @Parameters -Name 'keys' -ScriptBlock {
         return , @($Loom.Value.Keys)
@@ -33,17 +39,8 @@ function Register-LoomActionDictFilter {
         return , @($Loom.Value.Values)
     }
 
-    Register-LoomAction @Parameters -Name 'contains' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'dict:contains' action requires exactly one argument."
-        }
-
-        $key = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($key -isnot [string]) {
-            throw "The 'dict:contains' action argument must evaluate to a string."
-        }
-
-        return $Loom.Value.Contains($key)
+    Register-LoomAction @Parameters @keyArgument -Name 'contains' -ScriptBlock {
+        return $Loom.Value.Contains($Loom.Arguments[0])
     }
 
     Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
@@ -54,16 +51,8 @@ function Register-LoomActionDictFilter {
         return ($Loom.Value.Count -eq 0)
     }
 
-    Register-LoomAction @Parameters -Name 'get' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'dict:get' action requires exactly one argument."
-        }
-
-        $key = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($key -isnot [string]) {
-            throw "The 'dict:get' action argument must evaluate to a string."
-        }
-
+    Register-LoomAction @Parameters @keyArgument -Name 'get' -ScriptBlock {
+        $key = $Loom.Arguments[0]
         if (!$Loom.Value.Contains($key)) {
             return $null
         }

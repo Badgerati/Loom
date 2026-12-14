@@ -7,16 +7,16 @@ Registers an action in a namespace of a Loom context.
 
 ### Partial (Default)
 ```powershell
-Register-LoomAction [-Context] <Hashtable> -Namespace <String> -Type <String> [-ValueType <Type>]
- [-ArgumentType <Type[]>] -ScriptBlock <ScriptBlock> [-NoPassThru]
- [<CommonParameters>]
+Register-LoomAction [-Context] <Hashtable> -Namespace <String> -Type <String> [-ValueType <Hashtable>]
+ [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] -ScriptBlock <ScriptBlock>
+ [-NoPassThru] [<CommonParameters>]
 ```
 
 ### Full
 ```powershell
 Register-LoomAction [-Context] <Hashtable> -Namespace <String> -Name <String> -Type <String>
- [-ValueType <Type>] [-ArgumentType <Type[]>] -ScriptBlock <ScriptBlock> [-NoPassThru]
- [<CommonParameters>]
+ [-ValueType <Hashtable>] [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>]
+ -ScriptBlock <ScriptBlock> [-NoPassThru] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -33,26 +33,45 @@ A piped value becomes its first argument, so
 - Filter: used anywhere and can take arguments.
 It works on the piped value; when nothing is piped, its first
   argument becomes the value, so "upper(var:name)" is the same as "var:name | upper".
-The value can be
-  restricted to a type with ValueType.
+The value's rules can be
+  set with ValueType.
 
-The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, and Metadata
-keys, plus Name for wildcard actions.
-Arguments are not evaluated: evaluate one with
-Invoke-LoomAst -Ast $Loom.Arguments\[0\].Ast -Context $Loom.Context -Metadata $Loom.Metadata.
+Actions take no arguments by default.
+Declare how many they take with MinArguments and MaxArguments, and the rules
+for each one with ArgumentType.
+Loom checks the count, evaluates each argument, and checks its type before the action
+runs, so the action doesn't need to.
+
+The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
+("namespace:name") keys, plus Name for wildcard actions.
+Arguments holds the evaluated arguments, plus the default of
+any that weren't supplied.
+A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType ([string]) -ScriptBlock {
+$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
     "Hello, $($Loom.Value)!"
 } -NoPassThru
 '{{ var:name | greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 ```
 
 ### EXAMPLE 2
+```powershell
+$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
+$context | Register-LoomAction -Namespace 'greet' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+    New-LoomArgumentType -Type ([string])
+    New-LoomArgumentType -Type ([string]) -Default '!'
+) -ScriptBlock {
+    "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
+} -NoPassThru
+'{{ var:name | greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+```
+
+### EXAMPLE 3
 ```powershell
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'setting'
 $context | Register-LoomAction -Namespace 'setting' -Type Property -ScriptBlock {
@@ -127,12 +146,17 @@ Accept wildcard characters: False
 ```
 
 ### -ValueType
-The type a Filter action's value must be.
-A value of any other type throws an error.
+The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+default when there's no value (nothing piped, and no arguments).
+A value that breaks them throws an error before the
+action runs.
+It can't be lazy, as the value is always evaluated.
+When omitted, the value can be anything, including
+null.
 Only valid for Filter actions.
 
 ```yaml
-Type: Type
+Type: Hashtable
 Parameter Sets: (All)
 Aliases:
 
@@ -143,14 +167,51 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -ArgumentType
-The types of the action's arguments.
-Only valid for Function and Filter actions.
-This is stored but not yet
-enforced.
+### -MinArguments
+The fewest arguments the action takes, from 0 (the default).
+Fewer throws an error.
+For a Function, a piped value
+counts as the first argument; for a Filter, the value isn't an argument.
 
 ```yaml
-Type: Type[]
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxArguments
+The most arguments the action takes, from 0 (the default).
+More throws an error.
+Use \[int\]::MaxValue for no limit.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ArgumentType
+The rules for each argument, by position, created with New-LoomArgumentType: its types, whether it can be null, its
+default, and whether it's evaluated lazily.
+The last entry also applies to any arguments after it.
+Arguments without
+an entry can be any type, but not null.
+Only valid for Function and Filter actions.
+
+```yaml
+Type: Hashtable[]
 Parameter Sets: (All)
 Aliases:
 
