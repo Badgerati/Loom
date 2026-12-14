@@ -18,9 +18,9 @@ function ConvertTo-LoomResolver {
         return $null
     }
 
-    # quoted literal - ie: "foo" or 'bar'
-    if (($SubExpression -match '(?s)^"(.*)"$') -or ($SubExpression -match "(?s)^'(.*)'$")) {
-        return New-LoomResolverLiteral -Value $Matches[1]
+    # quoted literal - ie: "foo" or 'bar' - but only when the whole subexpression is one string, so not "a" "b"
+    if (Test-LoomQuoted -Expression $SubExpression) {
+        return New-LoomResolverLiteral -Value $SubExpression.Substring(1, $SubExpression.Length - 2)
     }
 
     # integer literal - ie: 123
@@ -47,20 +47,36 @@ function ConvertTo-LoomResolver {
         return New-LoomResolverLiteral -Value $null
     }
 
+    # array literal - ie: [1, 2, var:count] - each item is an expression of its own, like an argument
+    if (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']') {
+        return @{
+            Type  = 'Array'
+            Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1) -Array)
+        }
+    }
+
     # check if an expression to be resolved
     if ($SubExpression -imatch '(?s)^((?<ns>\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
         $obj = @{
             Type      = 'Resolver'
             Namespace = $Matches['ns']
             Name      = $Matches['name']
-            Arguments = @(Split-LoomResolverArgument -Arguments $Matches['args'] -MaxDepth $MaxDepth -Level ($Level + 1))
+            Arguments = @(Split-LoomResolverArgument -Arguments $Matches['args'] -MaxDepth $MaxDepth -Level ($Level + 1) -Name ($SubExpression -replace '(?s)\(.*$', ''))
         }
 
         return $obj
     }
 
-    # otherwise, fallback to generic literal
-    return New-LoomResolverLiteral -Value $SubExpression
+    # anything else is an error - strings have to be quoted, so a typo is never output as text
+    if (Test-LoomUnclosedQuote -Expression $SubExpression) {
+        throw "The expression has an unclosed string: '$($SubExpression)'"
+    }
+
+    if ($SubExpression -match '[''"]') {
+        throw "Unrecognised expression: '$($SubExpression)'. Strings must be in quotes."
+    }
+
+    throw "Unrecognised expression: '$($SubExpression)'. Strings must be in quotes, such as `"$($SubExpression)`"."
 }
 
 function New-LoomResolverLiteral {
@@ -88,7 +104,16 @@ function Split-LoomResolverArgument {
 
         [Parameter(Mandatory = $true)]
         [int]
-        $Level
+        $Level,
+
+        # the resolver the arguments belong to, as written - for error messages
+        [Parameter()]
+        [string]
+        $Name,
+
+        # the arguments are the items of an array literal
+        [switch]
+        $Array
     )
 
     # fail before parsing any deeper than the maximum nesting depth
@@ -101,78 +126,21 @@ function Split-LoomResolverArgument {
         return @()
     }
 
-    # split on ",", but keep track of depth - to avoid brackets and strings
+    # split on "," at the top level, then convert each argument to its own pipeline of resolvers
     $_args = @()
-    $currentArg = [string]::Empty
 
-    $Bracket = @{
-        Depth = 0
-    }
-
-    $String = @{
-        Inside   = $false
-        OpenChar = $null
-    }
-
-    $isEscaped = $false
-
-    # process each character in the expression
-    foreach ($char in $Arguments.ToCharArray()) {
-        $found = $false
-
-        # are we in a string?
-        if (!$isEscaped -and ($char -in "'", '"')) {
-            if (!$String.Inside) {
-                # starting a new string
-                $String.OpenChar = $char
-                $String.Inside = $true
+    foreach ($argument in @(Split-LoomExpression -Expression $Arguments -Separator ',')) {
+        # an empty argument, such as the gap in "a,, b", is an error - use null for no value
+        if ([string]::IsNullOrWhiteSpace($argument)) {
+            if ($Array) {
+                throw "Array item $($_args.Length + 1) is empty. Use null for no value, or remove the extra comma."
             }
-            elseif ($char -eq $String.OpenChar) {
-                # closing the current string
-                $String.OpenChar = $null
-                $String.Inside = $false
-            }
+
+            throw "Argument $($_args.Length + 1) of '$($Name)' is empty. Use null for no value, or remove the extra comma."
         }
 
-        # handle sub-argument brackets
-        if (!$isEscaped -and !$String.Inside) {
-            switch ($char) {
-                '(' { $Bracket.Depth++ }
-                ')' { $Bracket.Depth-- }
-                ',' {
-                    if ($Bracket.Depth -eq 0) {
-                        # we've hit an argument separator at the root level - split here
-                        # and then recursively split the argument on pipelines to handle nested resolvers
-                        $_args += @{
-                            Ast = Split-LoomAstPipeline -Expression $currentArg.Trim() | ForEach-Object {
-                                ConvertTo-LoomResolver -SubExpression $_ -MaxDepth $MaxDepth -Level $Level
-                            }
-                        }
-
-                        $currentArg = [string]::Empty
-                        $found = $true
-                    }
-                }
-            }
-
-            if ($found) {
-                continue
-            }
-        }
-
-        # add current char to the current argument
-        $currentArg += $char
-
-        # is escape char?
-        $isEscaped = $char -eq '\'
-    }
-
-    # add the final argument
-    if (![string]::IsNullOrWhiteSpace($currentArg)) {
         $_args += @{
-            Ast = Split-LoomAstPipeline -Expression $currentArg.Trim() | ForEach-Object {
-                ConvertTo-LoomResolver -SubExpression $_ -MaxDepth $MaxDepth -Level $Level
-            }
+            Ast = ConvertTo-LoomAst -Expression $argument -MaxDepth $MaxDepth -Level $Level
         }
     }
 
@@ -211,6 +179,21 @@ function Invoke-LoomResolver {
         return , $Resolver.Value
     }
 
+    # if it's an array literal, evaluate each item, and check they're all the same type
+    if ($Resolver.Type -ieq 'Array') {
+        if ($null -ne $Value) {
+            throw 'Cannot provide a value to an array literal.'
+        }
+
+        $items = [System.Collections.Generic.List[object]]::new()
+        foreach ($item in $Resolver.Items) {
+            $items.Add((Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata))
+        }
+
+        Assert-LoomArrayType -Items $items
+        return , $items.ToArray()
+    }
+
     # invoke resolver action
     $params = @{
         Namespace  = $Resolver.Namespace
@@ -238,6 +221,13 @@ function Invoke-LoomResolverAction {
         [Parameter()]
         [hashtable[]]
         $Arguments,
+
+        # arguments that are already evaluated, used instead of Arguments - when a generic action passes its work on
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [object[]]
+        $ArgumentValues,
 
         [Parameter()]
         [object]
@@ -272,15 +262,6 @@ function Invoke-LoomResolverAction {
         Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
     }
 
-    # loom variable
-    $Loom = @{
-        Value     = $Value
-        Arguments = $Arguments
-        Context   = $Context
-        Namespace = $Namespace
-        Metadata  = $Metadata
-    }
-
     # full actions (namespace:name)
     $action = $null
     if ($Context.Actions[$Namespace].ContainsKey($Name)) {
@@ -289,7 +270,6 @@ function Invoke-LoomResolverAction {
 
     # partial actions (namespace:*)
     elseif ($Context.Actions[$Namespace].ContainsKey('*')) {
-        $Loom.Name = $Name
         $action = $Context.Actions[$Namespace]['*']
     }
 
@@ -298,58 +278,147 @@ function Invoke-LoomResolverAction {
         throw "Unknown action: '$($Namespace):$($Name)'"
     }
 
+    $actionName = "$($Namespace):$($Name)"
+
+    # each supplied argument, either still to evaluate (Ast) or already evaluated (Value)
+    $supplied = [System.Collections.Generic.List[hashtable]]::new()
+    if ($PSBoundParameters.ContainsKey('ArgumentValues')) {
+        foreach ($argumentValue in $ArgumentValues) {
+            $supplied.Add(@{ Evaluated = $true; Value = $argumentValue })
+        }
+    }
+    else {
+        foreach ($argument in $Arguments) {
+            $supplied.Add(@{ Evaluated = $false; Ast = $argument.Ast })
+        }
+    }
+
     # property action verification
     if ($action.Type -ieq 'Property') {
         # cannot be used inside of the pipeline
         if ($InPipeline) {
-            throw "Cannot use property action '$($Namespace):$($Name)' in a pipeline."
+            throw "Cannot use property action '$($actionName)' in a pipeline."
         }
 
         # cannot have arguments
-        if ($Arguments.Length -gt 0) {
-            throw "Cannot provide arguments to property action '$($Namespace):$($Name)'."
+        if ($supplied.Count -gt 0) {
+            throw "Cannot provide arguments to property action '$($actionName)'."
         }
     }
 
-    # function action verification
+    # function action verification - a piped value becomes the first argument
     elseif ($action.Type -ieq 'Function') {
-        # if inside pipeline, reformat "value" into a "literal" first argument
         if ($InPipeline) {
-            $valueAst = New-LoomResolverLiteral -Value $Value
-
-            if (($null -eq $Arguments) -or ($Arguments.Length -eq 0)) {
-                $Arguments = @(@{ Ast = $valueAst })
-            }
-            else {
-                $Arguments = @(@{ Ast = $valueAst }) + $Arguments
-            }
-
-            $Loom.Arguments = $Arguments
-            $Loom.Remove('Value')
+            $supplied.Insert(0, @{ Evaluated = $true; Value = $Value })
         }
+
+        $Value = $null
     }
 
     # filter action verification
     elseif ($action.Type -ieq 'Filter') {
         # if outside pipeline, first argument becomes "value"
-        if (!$InPipeline -and ($Arguments.Length -gt 0)) {
-            $Value = Invoke-LoomAst -Ast $Arguments[0].Ast -Context $Context -Metadata $Loom.Metadata
+        $hasValue = $InPipeline
+        if (!$InPipeline -and ($supplied.Count -gt 0)) {
+            $hasValue = $true
+            $first = $supplied[0]
+            $supplied.RemoveAt(0)
 
-            # remove the first item, or set to empty if only one argument
-            if ($Arguments.Length -gt 1) {
-                $Arguments = $Arguments[1..($Arguments.Length - 1)]
+            if ($first.Evaluated) {
+                $Value = $first.Value
             }
             else {
-                $Arguments = @()
+                $Value = Invoke-LoomAst -Ast $first.Ast -Context $Context -Metadata $Metadata
+            }
+        }
+
+        # check the value against its rules, using the default when there's no value at all
+        if ($null -ne $action.ValueType) {
+            if (!$hasValue -and $action.ValueType.HasDefault) {
+                $Value = $action.ValueType.Default
             }
 
-            $Loom.Value = $Value
-            $Loom.Arguments = $Arguments
+            Assert-LoomArgumentValue -ArgumentType $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
+        }
+    }
+
+    # check the number of arguments before evaluating any of them
+    if ($action.Type -ine 'Property') {
+        $minimum = 0
+        $maximum = 0
+        if ($null -ne $action.MinArguments) {
+            $minimum = $action.MinArguments
         }
 
-        if (($null -ne $action.ValueType) -and ($null -ne $Value) -and ($Value -isnot $action.ValueType)) {
-            throw "Value provided to filter action '$($Namespace):$($Name)' is not of the expected type '$($action.ValueType)'. Got value '$($Value)' of type '$($Value.GetType().FullName)'."
+        if ($null -ne $action.MaxArguments) {
+            $maximum = $action.MaxArguments
         }
+
+        Assert-LoomArgumentCount -Action $actionName -Count $supplied.Count -Minimum $minimum -Maximum $maximum
+    }
+
+    # evaluate and check each argument - lazy ones are left for the action to evaluate with Invoke-LoomArgument
+    $values = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $supplied.Count; $i++) {
+        $item = $supplied[$i]
+        $argumentType = Get-LoomArgumentTypeAt -ArgumentType $action.ArgumentType -Index $i
+
+        if (($null -ne $argumentType) -and $argumentType.Lazy) {
+            if ($item.Evaluated) {
+                $values.Add(@{ Ast = @(New-LoomResolverLiteral -Value $item.Value) })
+            }
+            else {
+                $values.Add(@{ Ast = $item.Ast })
+            }
+
+            continue
+        }
+
+        $argumentValue = $item.Value
+        if (!$item.Evaluated) {
+            $argumentValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
+        }
+
+        Assert-LoomArgumentValue -ArgumentType $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
+        $values.Add($argumentValue)
+    }
+
+    # add the defaults of any arguments that weren't supplied
+    if ($null -ne $action.ArgumentType) {
+        for ($i = $supplied.Count; $i -lt $action.ArgumentType.Length; $i++) {
+            $argumentType = $action.ArgumentType[$i]
+            if (!$argumentType.HasDefault) {
+                break
+            }
+
+            if ($argumentType.Lazy) {
+                $values.Add(@{ Ast = @(New-LoomResolverLiteral -Value $argumentType.Default) })
+            }
+            else {
+                $values.Add($argumentType.Default)
+            }
+        }
+    }
+
+    # loom variable
+    $Loom = @{
+        Value         = $Value
+        Arguments     = $values.ToArray()
+        ArgumentTypes = $action.ArgumentType
+        Context       = $Context
+        Namespace     = $Namespace
+        Action        = $actionName
+        Metadata      = $Metadata
+    }
+
+    # functions have no value - it's their first argument
+    if ($action.Type -ieq 'Function') {
+        $Loom.Remove('Value')
+    }
+
+    # wildcard actions get the requested name
+    if (!$Context.Actions[$Namespace].ContainsKey($Name)) {
+        $Loom.Name = $Name
     }
 
     # invoke the action with $Loom defined in its own scope - scriptblocks registered outside the module are bound

@@ -24,59 +24,40 @@ function Register-LoomActionLoomFilter {
 
     $Parameters.Type = 'Filter'
 
-    Register-LoomAction @Parameters -Name 'var' -ScriptBlock {
-        if ($Loom.Arguments.Count -lt 1) {
-            throw "The 'loom:var' action requires at least one argument."
-        }
+    # the generic filters pass any argument on, for the matching namespace's action to check
+    $anyArgument = New-LoomArgumentType -AllowNull
+    $lazyArgument = New-LoomArgumentType -Lazy -AllowNull
 
-        if ($Loom.Arguments.Count -gt 2) {
-            throw "The 'loom:var' action requires at most two arguments."
-        }
-
+    Register-LoomAction @Parameters -Name 'var' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+        New-LoomArgumentType -Type ([bool]) -Default $false
+    ) -ScriptBlock {
         # 1st arg is variable name
-        $varName = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($varName -isnot [string]) {
-            throw "The 'loom:var' action argument must evaluate to a string."
-        }
-
-        # set variable in context
-        $Loom.Context.Variables[$varName] = $Loom.Value
+        $Loom.Context.Variables[$Loom.Arguments[0]] = $Loom.Value
 
         # 2nd arg is if we want to passthru the value after setting the variable
-        $passthru = $false
-        if ($Loom.Arguments.Count -eq 2) {
-            $passthru = Invoke-LoomAst -Ast $Loom.Arguments[1].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if ($passthru -isnot [bool]) {
-                throw "The 'loom:var' action second argument must evaluate to a boolean."
-            }
-        }
-
-        if (!$passthru) {
+        if (!$Loom.Arguments[1]) {
             return $null
         }
 
         return , $Loom.Value
     }
 
-    Register-LoomAction @Parameters -Name 'default' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'default' -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         if ($null -ne $Loom.Value) {
             return , $Loom.Value
         }
 
-        if ($Loom.Arguments.Count -gt 1) {
-            throw "The 'loom:default' action only accepts a single argument."
-        }
-
-        return Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+        return Invoke-LoomArgument -Loom $Loom -Index 0
     }
 
-    Register-LoomAction @Parameters -Name 'coalesce' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'coalesce' -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
         if ($null -ne $Loom.Value) {
             return , $Loom.Value
         }
 
-        foreach ($arg in $Loom.Arguments) {
-            $result = Invoke-LoomAst -Ast $arg.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+        for ($i = 0; $i -lt $Loom.Arguments.Count; $i++) {
+            $result = Invoke-LoomArgument -Loom $Loom -Index $i
             if ($null -ne $result) {
                 return , $result
             }
@@ -85,18 +66,14 @@ function Register-LoomActionLoomFilter {
         return $null
     }
 
-    Register-LoomAction @Parameters -Name 'ternary' -ValueType ([bool]) -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 2) {
-            throw "The 'loom:ternary' action requires exactly two arguments."
-        }
-
+    Register-LoomAction @Parameters -Name 'ternary' -ValueType (New-LoomArgumentType -Type ([bool]) -AllowNull) -MinArguments 2 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
         # true case
         if ($Loom.Value) {
-            return Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+            return Invoke-LoomArgument -Loom $Loom -Index 0
         }
 
         # false case
-        return Invoke-LoomAst -Ast $Loom.Arguments[1].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+        return Invoke-LoomArgument -Loom $Loom -Index 1
     }
 
     Register-LoomAction @Parameters -Name 'debug' -ScriptBlock {
@@ -114,7 +91,7 @@ function Register-LoomActionLoomFilter {
             return $false
         }
 
-        $result = Resolve-LoomActionByType -Name 'isempty' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        $result = Resolve-LoomActionByType -Name 'isempty' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         if ($result -is [bool]) {
             return $result
         }
@@ -126,11 +103,7 @@ function Register-LoomActionLoomFilter {
         return ($null -eq $Loom.Value)
     }
 
-    Register-LoomAction @Parameters -Name 'foreach' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:foreach' action requires exactly one argument."
-        }
-
+    Register-LoomAction @Parameters -Name 'foreach' -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
@@ -138,18 +111,14 @@ function Register-LoomActionLoomFilter {
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
-            $results.Add((Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata))
+            $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0))
             $index++
         }
 
         return , $results.ToArray()
     }
 
-    Register-LoomAction @Parameters -Name 'where' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:where' action requires exactly one argument."
-        }
-
+    Register-LoomAction @Parameters -Name 'where' -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
@@ -157,7 +126,7 @@ function Register-LoomActionLoomFilter {
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
-            $result = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
+            $result = Invoke-LoomArgument -Loom $Loom -Index 0
             if (($result -is [bool]) -and $result) {
                 $results.Add($value)
             }
@@ -168,16 +137,15 @@ function Register-LoomActionLoomFilter {
         return , $results.ToArray()
     }
 
-    Register-LoomAction @Parameters -Name 'and' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'and' -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
         # check value first, as left-hand operand
         if (!([bool]$Loom.Value)) {
             return $false
         }
 
         # then check all arguments, as right-hand operands - if any are false, return false
-        foreach ($arg in $Loom.Arguments) {
-            $result = Invoke-LoomAst -Ast $arg.Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if (!([bool]$result)) {
+        for ($i = 0; $i -lt $Loom.Arguments.Count; $i++) {
+            if (!([bool](Invoke-LoomArgument -Loom $Loom -Index $i))) {
                 return $false
             }
         }
@@ -186,16 +154,15 @@ function Register-LoomActionLoomFilter {
         return $true
     }
 
-    Register-LoomAction @Parameters -Name 'or' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'or' -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
         # check value first, as left-hand operand
         if ([bool]$Loom.Value) {
             return $true
         }
 
         # then check all arguments, as right-hand operands - if any are true, return true
-        foreach ($arg in $Loom.Arguments) {
-            $result = Invoke-LoomAst -Ast $arg.Ast -Context $Loom.Context -Metadata $Loom.Metadata
-            if ([bool]$result) {
+        for ($i = 0; $i -lt $Loom.Arguments.Count; $i++) {
+            if ([bool](Invoke-LoomArgument -Loom $Loom -Index $i)) {
                 return $true
             }
         }
@@ -210,106 +177,70 @@ function Register-LoomActionLoomFilter {
     }
 
     #TODO: ValueType of System.IComparable ?
-    Register-LoomAction @Parameters -Name 'eq' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:eq' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -eq $compareTo
+    Register-LoomAction @Parameters -Name 'eq' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -eq $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'ne' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:ne' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -ne $compareTo
+    Register-LoomAction @Parameters -Name 'ne' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -ne $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'gt' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:gt' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -gt $compareTo
+    Register-LoomAction @Parameters -Name 'gt' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -gt $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'lt' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:lt' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -lt $compareTo
+    Register-LoomAction @Parameters -Name 'lt' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -lt $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'ge' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:ge' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -ge $compareTo
+    Register-LoomAction @Parameters -Name 'ge' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -ge $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'le' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:le' action requires exactly one argument."
-        }
-
-        $compareTo = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return $Loom.Value -le $compareTo
+    Register-LoomAction @Parameters -Name 'le' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return $Loom.Value -le $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'between' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 2) {
-            throw "The 'loom:between' action requires exactly two arguments."
-        }
-
-        $lowerBound = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        $upperBound = Invoke-LoomAst -Ast $Loom.Arguments[1].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        return ($Loom.Value -ge $lowerBound) -and ($Loom.Value -le $upperBound)
+    Register-LoomAction @Parameters -Name 'between' -MinArguments 2 -MaxArguments 2 -ArgumentType $anyArgument -ScriptBlock {
+        return ($Loom.Value -ge $Loom.Arguments[0]) -and ($Loom.Value -le $Loom.Arguments[1])
     }
 
-    Register-LoomAction @Parameters -Name 'split' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'split' -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
         if ($Loom.Value -isnot [string]) {
             return , $Loom.Value
         }
 
-        return Resolve-LoomActionByType -Name 'split' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        return Resolve-LoomActionByType -Name 'split' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
     }
 
-    Register-LoomAction @Parameters -Name 'join' -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'join' -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
         if (!(Test-LoomArray -Value $Loom.Value)) {
             return , $Loom.Value
         }
 
-        return Resolve-LoomActionByType -Name 'join' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        return Resolve-LoomActionByType -Name 'join' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
     }
 
-    Register-LoomAction @Parameters -Name 'contains' -ScriptBlock {
-        $result = Resolve-LoomActionByType -Name 'contains' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+    Register-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        $result = Resolve-LoomActionByType -Name 'contains' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         return (($result -is [bool]) -and $result)
     }
 
-    Register-LoomAction @Parameters -Name 'matches' -ScriptBlock {
-        $result = Resolve-LoomActionByType -Name 'matches' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+    Register-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        $result = Resolve-LoomActionByType -Name 'matches' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         return (($result -is [bool]) -and $result)
     }
 
     Register-LoomAction @Parameters -Name 'upper' -ScriptBlock {
-        return Resolve-LoomActionByType -Name 'upper' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        return Resolve-LoomActionByType -Name 'upper' -Value $Loom.Value -Context $Loom.Context
     }
 
     Register-LoomAction @Parameters -Name 'lower' -ScriptBlock {
-        return Resolve-LoomActionByType -Name 'lower' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        return Resolve-LoomActionByType -Name 'lower' -Value $Loom.Value -Context $Loom.Context
     }
 
     Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
-        $result = Resolve-LoomActionByType -Name 'length' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        $result = Resolve-LoomActionByType -Name 'length' -Value $Loom.Value -Context $Loom.Context
         if ($result -is [int]) {
             return $result
         }
@@ -322,24 +253,18 @@ function Register-LoomActionLoomFilter {
             return , $Loom.Value
         }
 
-        return Resolve-LoomActionByType -Name 'trim' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+        return Resolve-LoomActionByType -Name 'trim' -Value $Loom.Value -Context $Loom.Context
     }
 
-    Register-LoomAction @Parameters -Name 'get' -ScriptBlock {
-        if ($Loom.Arguments.Count -ne 1) {
-            throw "The 'loom:get' action requires exactly one argument."
-        }
-
+    Register-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([int])
+    ) -ScriptBlock {
         # strings use string:get, so a character is returned as a string
         if ($Loom.Value -is [string]) {
-            return Resolve-LoomActionByType -Name 'get' -Value $Loom.Value -Arguments $Loom.Arguments -Context $Loom.Context
+            return Resolve-LoomActionByType -Name 'get' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         }
 
-        $index = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-        if ($index -isnot [int]) {
-            throw "The 'loom:get' action argument must evaluate to an integer."
-        }
-
+        $index = $Loom.Arguments[0]
         if (($index -ge $Loom.Value.Length) -or ($index -lt - $Loom.Value.Length)) {
             return $null
         }

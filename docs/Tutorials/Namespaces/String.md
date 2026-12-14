@@ -78,3 +78,17 @@ A function returning random lower-case letters: 8 by default, an exact number, o
 ```
 
 The length counts towards the [string limit](#adding-text).
+
+## Newline
+
+A function returning a line break, or a number of them. It's most useful in [scripts](../Scripts.md), which have no text of their own between expressions:
+
+```powershell
+'"a"; string:newline; "b"; string:newline(2); "c"' | Invoke-Loom -AsScript
+# a
+# b
+#
+# c
+```
+
+The line break is the platform's own, the same as an array uses when it's output.

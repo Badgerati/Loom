@@ -5,11 +5,13 @@ Evaluates a parsed Loom expression.
 .DESCRIPTION
 Evaluates a parsed expression pipeline against a context. Each stage is invoked in order, with the result of one
 stage passed as the value of the next, and the result of the final stage is returned. Returns $null when there is
-nothing to evaluate. This is mainly used inside action script blocks to evaluate an action's arguments, which are
-passed to actions unevaluated.
+nothing to evaluate.
+
+Actions get their arguments already evaluated. To evaluate an action's lazy argument, use Invoke-LoomArgument, which
+also checks the argument's rules.
 
 .PARAMETER Ast
-The parsed expression pipeline to evaluate, for example an argument's Ast from $Loom.Arguments.
+The parsed expression pipeline to evaluate, for example a lazy argument's Ast from $Loom.Arguments.
 
 .PARAMETER Context
 The context to evaluate against, for example $Loom.Context.
@@ -25,7 +27,7 @@ $Loom.Metadata from inside an action so these stay available.
 When supplied, the first stage is treated as if a value was piped into it.
 
 .EXAMPLE
-Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -ScriptBlock {
+Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
     $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
     "$($greeting), $($Loom.Value)!"
 } -NoPassThru

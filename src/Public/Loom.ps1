@@ -5,13 +5,18 @@ Expands a Loom template.
 .DESCRIPTION
 Expands a template string or file. Text outside "{{" and "}}" is returned unchanged. Each expression inside "{{ }}"
 is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
-is converted to a string in the output.
+is converted to a string in the output. A block can hold several expressions separated by ";", and their results
+are joined with nothing between them.
+
+With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
+one "{{ }}" block.
 
 .PARAMETER Template
 The template string to expand. Can be piped in.
 
 .PARAMETER Path
-The path to a file containing the template to expand.
+The path to a file containing the template to expand. A file ending in ".loom" is treated as a script, unless
+AsScript is set to $false.
 
 .PARAMETER Variables
 A hashtable of variables to expose to the template through the "var" namespace. When a Context is also supplied,
@@ -53,6 +58,18 @@ error. The default is 5000. When a Context is supplied, the
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
+plus at most one line break. "Space" removes only spaces and tabs. The default is "All". When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+.PARAMETER AsScript
+Treats the whole template as expressions, as if it were all inside one "{{ }}" block, without needing "{{" and "}}".
+Expressions are separated by ";", and their results are joined with nothing between them. This is set
+automatically for a path ending in ".loom"; use -AsScript:$false to expand such a file as a normal template.
+
 .EXAMPLE
 'Hello, {{ var:name | default("stranger") }}!' | Invoke-Loom
 
@@ -61,6 +78,12 @@ itself is not changed.
 
 .EXAMPLE
 Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './output.json'
+
+.EXAMPLE
+'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
+
+.EXAMPLE
+Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 #>
 function Invoke-Loom {
     [CmdletBinding()]
@@ -109,12 +132,24 @@ function Invoke-Loom {
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]
         [int]
-        $MaxRangeSize = 5000
+        $MaxRangeSize = 5000,
+
+        [Parameter()]
+        [ValidateSet('All', 'Line', 'Space')]
+        [string]
+        $TrimMode = 'All',
+
+        [switch]
+        $AsScript
     )
 
-    # retrieve template from file if a path is provided
+    # retrieve template from file if a path is provided - a ".loom" file is a script, unless -AsScript says otherwise
     if ($PSCmdlet.ParameterSetName -ieq 'File') {
         $Template = Get-Content -Path $Path -Raw -Force -ErrorAction Stop
+
+        if (!$PSBoundParameters.ContainsKey('AsScript') -and ([System.IO.Path]::GetExtension($Path) -ieq '.loom')) {
+            $AsScript = $true
+        }
     }
 
     # if no template, return empty
@@ -124,7 +159,7 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize
+        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -TrimMode $TrimMode
     }
     else {
         foreach ($key in $Variables.Keys) {
@@ -157,23 +192,44 @@ function Invoke-Loom {
             $Context.Defaults.MaxRangeSize = $MaxRangeSize
         }
 
-        # a context built by hand may not have a depth
+        if ($PSBoundParameters.ContainsKey('TrimMode')) {
+            $Context.Defaults.TrimMode = $TrimMode
+        }
+
+        # a context built by hand may not have a depth or trim mode
         if ($null -eq $Context.Defaults.Depth) {
             $Context.Defaults.Depth = 10
         }
+
+        if ([string]::IsNullOrEmpty($Context.Defaults.TrimMode)) {
+            $Context.Defaults.TrimMode = 'All'
+        }
     }
 
-    # tokenise, parse, and render the template
-    $output = ConvertFrom-LoomTemplate -Template $Template | ForEach-Object {
-        #TODO: handle trim logic
+    # tokenise the template - a script is all expressions, so it's one block. trim markers are applied while tokenising
+    if ($AsScript) {
+        $tokens = @(@{ Type = 'Expression'; Value = $Template })
+    }
+    else {
+        $tokens = @(ConvertFrom-LoomTemplate -Template $Template -TrimMode $Context.Defaults.TrimMode)
+    }
+
+    # parse and render each token
+    $output = foreach ($token in $tokens) {
         # if the token is text, return value as-is
-        if ($_.Type -ieq 'Text') {
-            $_.Value
+        if ($token.Type -ieq 'Text') {
+            $token.Value
+            continue
         }
 
-        # otherwise, convert the expression to an AST and invoke it to get the value
-        else {
-            $ast = ConvertTo-LoomAst -Expression $_.Value -MaxDepth $Context.Defaults.Depth
+        # otherwise, the block holds one or more expressions split by ";" - convert each to an AST and invoke it to
+        # get its value. empty expressions, such as in "{{ }}" or after a trailing ";", output nothing
+        foreach ($expression in @(Split-LoomExpression -Expression $token.Value -Separator ';')) {
+            if ([string]::IsNullOrWhiteSpace($expression)) {
+                continue
+            }
+
+            $ast = ConvertTo-LoomAst -Expression $expression -MaxDepth $Context.Defaults.Depth
             ConvertTo-LoomString -Value (Invoke-LoomAst -Ast $ast -Context $Context)
         }
     }
@@ -223,6 +279,11 @@ The maximum length, in characters, of a string built by actions such as "string:
 The maximum number of items in a range built by "int:range" or "double:range". A range with more items throws an
 error. The default is 5000.
 
+.PARAMETER TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
+plus at most one line break. "Space" removes only spaces and tabs. The default is "All".
+
 .EXAMPLE
 $context = New-LoomContext -Variables @{ name = 'John' }
 '{{ var:name | upper }}' | Invoke-Loom -Context $context
@@ -258,7 +319,12 @@ function New-LoomContext {
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]
         [int]
-        $MaxRangeSize = 5000
+        $MaxRangeSize = 5000,
+
+        [Parameter()]
+        [ValidateSet('All', 'Line', 'Space')]
+        [string]
+        $TrimMode = 'All'
     )
 
     # build context
@@ -280,6 +346,7 @@ function New-LoomContext {
             RegexTimeout    = $RegexTimeout
             MaxStringLength = $MaxStringLength
             MaxRangeSize    = $MaxRangeSize
+            TrimMode        = $TrimMode
         }
     }
 
@@ -300,12 +367,16 @@ Register-LoomNamespace first. An action is one of three types:
 - Function: used anywhere and can take arguments. A piped value becomes its first argument, so
   "10 | string:random" is the same as "string:random(10)".
 - Filter: used anywhere and can take arguments. It works on the piped value; when nothing is piped, its first
-  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value can be
-  restricted to a type with ValueType.
+  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value's rules can be
+  set with ValueType.
 
-The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, and Metadata
-keys, plus Name for wildcard actions. Arguments are not evaluated: evaluate one with
-Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata.
+Actions take no arguments by default. Declare how many they take with MinArguments and MaxArguments, and the rules
+for each one with ArgumentType. Loom checks the count, evaluates each argument, and checks its type before the action
+runs, so the action doesn't need to.
+
+The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
+("namespace:name") keys, plus Name for wildcard actions. Arguments holds the evaluated arguments, plus the default of
+any that weren't supplied. A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.
 
 .PARAMETER Context
 The context to register the action in. Can be piped in.
@@ -321,11 +392,22 @@ requested name is available as $Loom.Name.
 The type of action: Property, Function, or Filter.
 
 .PARAMETER ValueType
-The type a Filter action's value must be. A value of any other type throws an error. Only valid for Filter actions.
+The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+default when there's no value (nothing piped, and no arguments). A value that breaks them throws an error before the
+action runs. It can't be lazy, as the value is always evaluated. When omitted, the value can be anything, including
+null. Only valid for Filter actions.
+
+.PARAMETER MinArguments
+The fewest arguments the action takes, from 0 (the default). Fewer throws an error. For a Function, a piped value
+counts as the first argument; for a Filter, the value isn't an argument.
+
+.PARAMETER MaxArguments
+The most arguments the action takes, from 0 (the default). More throws an error. Use [int]::MaxValue for no limit.
 
 .PARAMETER ArgumentType
-The types of the action's arguments. Only valid for Function and Filter actions. This is stored but not yet
-enforced.
+The rules for each argument, by position, created with New-LoomArgumentType: its types, whether it can be null, its
+default, and whether it's evaluated lazily. The last entry also applies to any arguments after it. Arguments without
+an entry can be any type, but not null. Only valid for Function and Filter actions.
 
 .PARAMETER ScriptBlock
 The logic of the action. Its output is the action's result.
@@ -335,10 +417,20 @@ When supplied, the context is not returned.
 
 .EXAMPLE
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType ([string]) -ScriptBlock {
+$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
     "Hello, $($Loom.Value)!"
 } -NoPassThru
 '{{ var:name | greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+
+.EXAMPLE
+$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
+$context | Register-LoomAction -Namespace 'greet' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+    New-LoomArgumentType -Type ([string])
+    New-LoomArgumentType -Type ([string]) -Default '!'
+) -ScriptBlock {
+    "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
+} -NoPassThru
+'{{ var:name | greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 
 .EXAMPLE
 $context = New-LoomContext | Register-LoomNamespace -Namespace 'setting'
@@ -369,12 +461,22 @@ function Register-LoomAction {
         $Type,
 
         [Parameter()]
-        [type]
+        [hashtable]
         $ValueType = $null,
 
         [Parameter()]
+        [ValidateRange(0, [int]::MaxValue)]
+        [int]
+        $MinArguments = 0,
+
+        [Parameter()]
+        [ValidateRange(0, [int]::MaxValue)]
+        [int]
+        $MaxArguments = 0,
+
+        [Parameter()]
         [ValidateNotNull()]
-        [type[]]
+        [hashtable[]]
         $ArgumentType = @(),
 
         [Parameter(Mandatory = $true)]
@@ -390,9 +492,49 @@ function Register-LoomAction {
         throw 'ValueType can only be specified for Filter type actions.'
     }
 
-    # argument types are only for functions and filters
-    if (($Type -eq 'Property') -and ($ArgumentType.Length -gt 0)) {
-        throw 'ArgumentType can only be specified for Function and Filter type actions.'
+    if ($null -ne $ValueType) {
+        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ValueType)) {
+            throw 'ValueType was not created with New-LoomArgumentType.'
+        }
+
+        if ($ValueType.Lazy) {
+            throw 'ValueType cannot be lazy, as the value is always evaluated.'
+        }
+    }
+
+    # arguments are only for functions and filters
+    if (($Type -eq 'Property') -and (($MinArguments -gt 0) -or ($MaxArguments -gt 0) -or ($ArgumentType.Length -gt 0))) {
+        throw 'Property type actions cannot take arguments, so MinArguments, MaxArguments and ArgumentType cannot be specified.'
+    }
+
+    if ($MinArguments -gt $MaxArguments) {
+        throw "MinArguments ($($MinArguments)) cannot be more than MaxArguments ($($MaxArguments))."
+    }
+
+    if ($ArgumentType.Length -gt $MaxArguments) {
+        throw "There are more ArgumentType entries ($($ArgumentType.Length)) than MaxArguments ($($MaxArguments))."
+    }
+
+    # each entry must come from New-LoomArgumentType, and arguments with a default must come last
+    $firstDefault = -1
+    for ($i = 0; $i -lt $ArgumentType.Length; $i++) {
+        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ArgumentType[$i])) {
+            throw "ArgumentType entry $($i + 1) was not created with New-LoomArgumentType."
+        }
+
+        if ($ArgumentType[$i].HasDefault) {
+            if ($firstDefault -lt 0) {
+                $firstDefault = $i
+            }
+        }
+        elseif ($firstDefault -ge 0) {
+            throw "ArgumentType entry $($i + 1) has no default, but comes after entry $($firstDefault + 1), which has one. Arguments with a default must come last."
+        }
+    }
+
+    # a default is only used when its argument isn't supplied, which MinArguments can rule out
+    if (($firstDefault -ge 0) -and ($MinArguments -gt $firstDefault)) {
+        throw "MinArguments ($($MinArguments)) means argument $($firstDefault + 1) is always supplied, so its default would never be used."
     }
 
     # check namespace exists
@@ -409,6 +551,8 @@ function Register-LoomAction {
         ScriptBlock  = $ScriptBlock
         Type         = $Type
         ValueType    = $ValueType
+        MinArguments = $MinArguments
+        MaxArguments = $MaxArguments
         ArgumentType = $ArgumentType
     }
 

@@ -58,7 +58,13 @@ markdown_extensions:
       alternate_style: true
   - pymdownx.tasklist:
       custom_checkbox: true
+
 extra:
+  # the version selector, for the versions deployed with mike (Invoke-Build DocsDeploy)
+  version:
+    provider: mike
+    default: latest
+
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/badgerati/loom
@@ -76,6 +82,7 @@ nav:
       - Logic: Tutorials/Logic.md
       - Loops: Tutorials/Loops.md
       - Template Files: Tutorials/Template-Files.md
+      - Scripts: Tutorials/Scripts.md
       - Custom Actions: Tutorials/Custom-Actions.md
       - Security: Tutorials/Security.md
       - Namespaces:
@@ -94,7 +101,9 @@ nav:
       - Deny-LoomAction: Functions/Deny-LoomAction.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
       - Invoke-Loom: Functions/Invoke-Loom.md
+      - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
       - Invoke-LoomAst: Functions/Invoke-LoomAst.md
+      - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md

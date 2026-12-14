@@ -7,7 +7,7 @@ Creates a new Loom context.
 
 ```powershell
 New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
- [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>]
+ [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-TrimMode] <String>]
  [<CommonParameters>]
 ```
 
@@ -128,6 +128,27 @@ Aliases:
 Required: False
 Position: 6
 Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -TrimMode
+How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
+text after it.
+"All" removes all whitespace, including line breaks, like Jinja.
+"Line" removes spaces and tabs,
+plus at most one line break.
+"Space" removes only spaces and tabs.
+The default is "All".
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 7
+Default value: All
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

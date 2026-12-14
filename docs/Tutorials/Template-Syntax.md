@@ -13,8 +13,75 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 - A `$null` result outputs nothing.
 - An array outputs one item per line.
 
-!!! note
-    `{{-` and `-}}` are reserved for trimming whitespace, but don't do anything yet. To start an expression with a negative number, add a space: `{{ -1 }}`.
+## Multiple Expressions
+
+Separate expressions in one block with `;`. Their results are joined with nothing between them, and expressions that return nothing, like setting a [variable](Variables.md), add nothing:
+
+```powershell
+'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @('a', 'b', 'c') }
+# Items: 3
+```
+
+- The `;` is optional: a block without one holds a single expression.
+- A trailing `;`, or an empty expression, is ignored.
+- `;`, `{{` and `}}` inside a string don't count, so `"a;b"` and `"}}"` are safe.
+
+For files made only of expressions, see [Scripts](Scripts.md).
+
+## Whitespace Control
+
+Add a `-` inside the braces to trim the template's whitespace around an expression, like Jinja:
+
+| Marker | Trims |
+|---|---|
+| `{{- ... }}` | Whitespace before the expression |
+| `{{ ... -}}` | Whitespace after the expression |
+| `{{- ... -}}` | Both |
+
+```powershell
+$template = @'
+<tags>
+    {{- var:tags | join(",") -}}
+</tags>
+'@
+
+$template | Invoke-Loom -Variables @{ tags = @('web', 'api') }
+# <tags>web,api</tags>
+```
+
+- Only the template's text is trimmed, never the expression's result.
+- The `-` must touch the braces: `{{-1 }}` trims and outputs `1`, while `{{ -1 }}` is the number -1.
+- An empty `{{- -}}` outputs nothing, so it can join two lines.
+
+### Trim Mode
+
+By default, everything is trimmed, including any number of line breaks. Choose how much with `-TrimMode` on [Invoke-Loom](../Functions/Invoke-Loom.md) or [New-LoomContext](../Functions/New-LoomContext.md):
+
+| Mode | Trims |
+|---|---|
+| `All` | Spaces, tabs and every line break (the default) |
+| `Line` | Spaces and tabs, plus one line break |
+| `Space` | Spaces and tabs only |
+
+```powershell
+$template = @'
+Items:
+
+    {{- var:items | join(", ") }}
+'@
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode All
+# Items:a, b
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Line
+# Items:
+# a, b
+
+$template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
+# Items:
+#
+# a, b
+```
 
 ## Literals
 
@@ -25,6 +92,7 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 | Decimal | `3.14` | `[double]` |
 | Boolean | `true`, `false` | `[bool]` |
 | Null | `null` | `$null` |
+| Array | `[1, 2, 3]` | `[object[]]` |
 
 ```powershell
 '{{ "hello" }} {{ 42 }} {{ true }}' | Invoke-Loom
@@ -32,6 +100,31 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 ```
 
 Literals can only start a pipeline, or be used as arguments.
+
+Strings must be in quotes. Anything that isn't a literal or an action throws an error, rather than being output as text:
+
+```powershell
+'{{ hello world }}' | Invoke-Loom
+# Unrecognised expression: 'hello world'. Strings must be in quotes, such as "hello world".
+```
+
+### Arrays
+
+Each item in an array is an expression of its own, so it can be a literal, a variable, or a whole pipeline:
+
+```powershell
+'{{ [1, 2, var:count] | join(", ") }}' | Invoke-Loom -Variables @{ count = 3 }
+# 1, 2, 3
+```
+
+- Items must all be the same type, and can't be `null`. Values aren't converted, so `[1, 2.5]` throws; use `[1.0, 2.5]`.
+- Arrays can be nested, like `[[1, 2], [3]]`, and are never flattened.
+- Each level counts towards the [nesting depth](#nesting-depth).
+
+```powershell
+'{{ [1, "two"] }}' | Invoke-Loom
+# Array items must all be the same type: item 2 is [string], but item 1 is [int].
+```
 
 ## Pipelines
 
@@ -112,3 +205,7 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ string:nope }}`: `Unknown action: 'string:nope'`
 - `{{ var:a | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
 - `{{ "a" | int:add(1) }}`: the value isn't an `[int]`
+- `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
+- `{{ var:user.name }}`: `Unrecognised expression: 'var:user.name'. Strings must be in quotes, ...`
+- `{{ don't }}`: `The expression has an unclosed string: 'don't'`
+- `{{ coalesce(null,, "z") }}`: `Argument 2 of 'coalesce' is empty. Use null for no value, or remove the extra comma.`

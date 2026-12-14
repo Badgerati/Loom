@@ -11,7 +11,7 @@
     RootModule        = 'Loom.psm1'
 
     # Version number of this module.
-    ModuleVersion     = '0.0.1'
+    ModuleVersion     = '0.1.0'
 
     # ID used to uniquely identify this module
     GUID              = '8146ecab-88c2-420d-bcc0-6f1be13e3c69'
@@ -34,6 +34,8 @@
         'New-LoomContext',
         'Register-LoomAction',
         'Register-LoomNamespace',
+        'New-LoomArgumentType',
+        'Invoke-LoomArgument',
         'Invoke-LoomAst',
         'ConvertTo-LoomString',
         'Approve-LoomNamespace',
@@ -63,7 +65,7 @@
             ProjectUri   = 'https://github.com/Badgerati/Loom'
 
             # Release notes for this particular version of the module
-            ReleaseNotes = 'https://github.com/Badgerati/Loom/releases/tag/v0.0.1'
+            ReleaseNotes = 'https://github.com/Badgerati/Loom/releases/tag/v0.1.0'
         }
     }
 }

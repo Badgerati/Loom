@@ -8,9 +8,12 @@ function Resolve-LoomActionByType {
         [object]
         $Value,
 
+        # the generic action's arguments, already evaluated - so they aren't evaluated again
         [Parameter()]
-        [hashtable[]]
-        $Arguments,
+        [AllowEmptyCollection()]
+        [AllowNull()]
+        [object[]]
+        $ArgumentValues = @(),
 
         [Parameter()]
         [hashtable]
@@ -22,12 +25,12 @@ function Resolve-LoomActionByType {
     )
 
     $params = @{
-        Name       = $Name
-        Value      = $Value
-        Arguments  = $Arguments
-        Context    = $Context
-        InPipeline = $true
-        Internal   = $true
+        Name           = $Name
+        Value          = $Value
+        ArgumentValues = $ArgumentValues
+        Context        = $Context
+        InPipeline     = $true
+        Internal       = $true
     }
 
     # strings and dictionaries first, because they're also IEnumerable
@@ -128,6 +131,68 @@ function Test-LoomRegexMatch {
     }
 
     return $false
+}
+
+function Get-LoomTypeName {
+    param(
+        [Parameter()]
+        [object]
+        $Value
+    )
+
+    # the type as Loom sees it - matching its namespaces, so any dictionary is "dict" and any collection is "array"
+    if ($Value -is [string]) {
+        return 'string'
+    }
+
+    if ($Value -is [int]) {
+        return 'int'
+    }
+
+    if ($Value -is [double]) {
+        return 'double'
+    }
+
+    if ($Value -is [bool]) {
+        return 'bool'
+    }
+
+    if ($Value -is [System.Collections.IDictionary]) {
+        return 'dict'
+    }
+
+    if (Test-LoomArray -Value $Value) {
+        return 'array'
+    }
+
+    return $Value.GetType().FullName
+}
+
+function Assert-LoomArrayType {
+    param(
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[object]]
+        $Items
+    )
+
+    # items can't be null, and must all be the same type - values are never converted implicitly
+    $firstType = $null
+
+    for ($i = 0; $i -lt $Items.Count; $i++) {
+        if ($null -eq $Items[$i]) {
+            throw "Array item $($i + 1) is null, but array items can't be null."
+        }
+
+        $type = Get-LoomTypeName -Value $Items[$i]
+
+        if ($null -eq $firstType) {
+            $firstType = $type
+        }
+        elseif ($type -ne $firstType) {
+            throw "Array items must all be the same type: item $($i + 1) is [$($type)], but item 1 is [$($firstType)]."
+        }
+    }
 }
 
 function Assert-LoomSizeLimit {

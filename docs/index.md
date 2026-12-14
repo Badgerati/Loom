@@ -1,5 +1,14 @@
 # Loom
 
+[![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/Badgerati/Loom/master/LICENSE.txt)
+[![Documentation](https://img.shields.io/github/v/release/badgerati/loom?label=docs&logo=readthedocs&logoColor=white)](https://badgerati.github.io/Loom)
+[![GitHub Actions](https://img.shields.io/endpoint.svg?url=https%3A%2F%2Factions-badge.atrox.dev%2Fbadgerati%2Floom%2Fbadge&style=flat&label=GitHub)](https://actions-badge.atrox.dev/badgerati/loom/goto)
+[![PowerShell](https://img.shields.io/powershellgallery/dt/loom.svg?label=PowerShell&colorB=085298&logo=powershell&logoColor=white)](https://www.powershellgallery.com/packages/Loom)
+
+[![GitHub Sponsors](https://img.shields.io/github/sponsors/Badgerati?color=%23ff69b4&logo=github&style=flat&label=Sponsers)](https://github.com/sponsors/Badgerati)
+[![Ko-fi](https://img.shields.io/static/v1?logo=kofi&label=Ko-fi&logoColor=white&message=Buy+me+a+coffee&color=ff5f5f)](https://ko-fi.com/badgerati)
+[![PayPal](https://img.shields.io/static/v1?logo=paypal&label=PayPal&logoColor=white&message=Donate&color=00457C)](https://paypal.me/badgerati)
+
 Loom is a templating engine for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
 
 ```powershell
@@ -16,6 +25,8 @@ It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS
 - 🧰 **Built-in actions:** for strings, numbers, arrays and dictionaries.
 - 🔀 **Logic:** comparisons, `and`/`or`/`not`, `ternary` and defaults.
 - 🔁 **Loops:** transform and filter lists with `foreach` and `where`.
+- 📜 **Scripts:** separate expressions with `;`, or write whole [.loom files](Tutorials/Scripts.md) of them.
+- ✂️ **Whitespace control:** trim around expressions with `{{-` and `-}}`, like [Jinja](Tutorials/Template-Syntax.md#whitespace-control).
 - 🛡️ **Type-strict:** values aren't converted behind your back.
 - 🔌 **Extensible:** add your own namespaces and actions.
 

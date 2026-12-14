@@ -45,6 +45,97 @@ Describe 'Invoke-Loom' {
         It 'accepts trim markers around an expression' {
             Invoke-Loom -Template '{{- var:x -}}' -Variables @{ x = 'a' } | Should-BeString -CaseSensitive 'a'
         }
+
+        It 'outputs nothing for an empty expression' {
+            Invoke-Loom -Template 'a{{ }}b' | Should-BeString -CaseSensitive 'ab'
+        }
+    }
+
+    Context 'Trim' {
+        It 'trims whitespace before an expression with {{-' {
+            Invoke-Loom -Template "a `t`n`n  {{- 1 }} b" | Should-BeString -CaseSensitive 'a1 b'
+        }
+
+        It 'trims whitespace after an expression with -}}' {
+            Invoke-Loom -Template "a {{ 1 -}} `t`n`n  b" | Should-BeString -CaseSensitive 'a 1b'
+        }
+
+        It 'trims both sides with {{- and -}}' {
+            Invoke-Loom -Template "<tags>`n    {{- var:x -}}`n</tags>" -Variables @{ x = 'web' } | Should-BeString -CaseSensitive '<tags>web</tags>'
+        }
+
+        It 'trims Windows line breaks' {
+            Invoke-Loom -Template "a`r`n`r`n{{- 1 -}}`r`n`r`nb" | Should-BeString -CaseSensitive 'a1b'
+        }
+
+        It 'does not trim without the markers' {
+            Invoke-Loom -Template "a`n {{ 1 }} `nb" | Should-BeString -CaseSensitive "a`n 1 `nb"
+        }
+
+        It 'does not trim the output of the expression' {
+            Invoke-Loom -Template 'x {{- "  a  " -}} y' | Should-BeString -CaseSensitive 'x  a  y'
+        }
+
+        It 'trims text between adjacent expressions' {
+            Invoke-Loom -Template "{{ 1 -}} `n {{- 2 }}" | Should-BeString -CaseSensitive '12'
+        }
+
+        It 'trims at the start and end of the template' {
+            Invoke-Loom -Template "`n {{- 1 -}} `n" | Should-BeString -CaseSensitive '1'
+        }
+
+        It 'joins lines with an empty expression' {
+            Invoke-Loom -Template "a`n{{- -}}`nb" | Should-BeString -CaseSensitive 'ab'
+        }
+
+        It 'trims around expressions that span multiple lines' {
+            Invoke-Loom -Template "a`n{{- int:range(3) |`n    join(`",`") -}}`nb" | Should-BeString -CaseSensitive 'a1,2,3b'
+        }
+
+        It 'treats {{-1 as a trim marker, and {{ -1 as a negative number' {
+            Invoke-Loom -Template 'x {{-1 }} y' | Should-BeString -CaseSensitive 'x1 y'
+            Invoke-Loom -Template 'x {{ -1 }} y' | Should-BeString -CaseSensitive 'x -1 y'
+        }
+
+        It 'only treats a dash touching the braces as a marker' {
+            Invoke-Loom -Template 'x {{ "y" | str:append(" -") }} z' | Should-BeString -CaseSensitive 'x y - z'
+            { Invoke-Loom -Template 'x {{ "y" - }} z' } | Should-Throw -ExceptionMessage "Unrecognised expression: '`"y`" -'*"
+        }
+
+        It 'trims a template file' {
+            $expected = Get-Content -Path (Join-Path $fixtures 'trim-expected.txt') -Raw
+            Invoke-Loom -Path (Join-Path $fixtures 'trim-template.txt') -Variables @{ items = @('a', 'b', 'c') } | Should-BeString -CaseSensitive $expected
+        }
+    }
+
+    Context 'TrimMode' {
+        BeforeAll {
+            $template = "<a>  `n`n    {{- 1 -}}  `n`n</a>"
+        }
+
+        It 'trims all whitespace by default' {
+            Invoke-Loom -Template $template | Should-BeString -CaseSensitive '<a>1</a>'
+        }
+
+        It 'trims all whitespace with All' {
+            Invoke-Loom -Template $template -TrimMode All | Should-BeString -CaseSensitive '<a>1</a>'
+        }
+
+        It 'trims spaces, tabs and one line break with Line' {
+            Invoke-Loom -Template $template -TrimMode Line | Should-BeString -CaseSensitive "<a>  `n1`n</a>"
+        }
+
+        It 'trims one Windows line break with Line' {
+            Invoke-Loom -Template "a`r`n`r`n {{- 1 -}} `r`n`r`nb" -TrimMode Line | Should-BeString -CaseSensitive "a`r`n1`r`nb"
+        }
+
+        It 'trims only spaces and tabs with Space' {
+            Invoke-Loom -Template "<a>`t `n`t {{- 1 -}} `t`n `t</a>" -TrimMode Space | Should-BeString -CaseSensitive "<a>`t `n1`n `t</a>"
+        }
+
+        It 'throws for an unknown trim mode' {
+            { Invoke-Loom -Template 'x' -TrimMode 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
     }
 
     Context 'Input' {
@@ -73,6 +164,103 @@ Describe 'Invoke-Loom' {
 
         It 'throws when the -Path file does not exist' {
             { Invoke-Loom -Path (Join-Path $fixtures 'missing.txt') } | Should-Throw -ExceptionMessage '*missing.txt*'
+        }
+    }
+
+    Context 'Array literals' {
+        BeforeAll {
+            $variables = @{ count = 3; name = 'john'; list = @(1, 2); other = @(3) }
+        }
+
+        It 'creates an array of literals' {
+            Invoke-Loom -Template '{{ [1, 2, 3] | join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
+        }
+
+        It 'returns a real array, even for one or no items' {
+            Invoke-Loom -Template '{{ [5] | is:array }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ [] | is:array }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ [] | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'allows expressions and pipelines as items' {
+            Invoke-Loom -Template '{{ [1, 2, var:count] | join(",") }}' -Variables $variables | Should-BeString -CaseSensitive '1,2,3'
+            Invoke-Loom -Template '{{ ["a", var:name | upper] | join(" ") }}' -Variables $variables | Should-BeString -CaseSensitive 'a JOHN'
+        }
+
+        It 'allows items of each type' -ForEach @(
+            @{ Template = '{{ ["a", "b"] | join }}'; Expected = 'a b' }
+            @{ Template = '{{ [1.5, 2.5] | join }}'; Expected = '1.5 2.5' }
+            @{ Template = '{{ [true, false] | join }}'; Expected = 'True False' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'works with array actions' {
+            Invoke-Loom -Template '{{ [1, 2] | contains(2) }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ ["a", "b"] | where(each:value | eq("b")) | join }}' | Should-BeString -CaseSensitive 'b'
+        }
+
+        It 'can be used as an argument' {
+            Invoke-Loom -Template '{{ coalesce(null, [1, 2]) | length }}' | Should-BeString -CaseSensitive '2'
+        }
+
+        It 'can use each:value inside a loop' {
+            Invoke-Loom -Template '{{ int:range(3) | foreach([each:value, 0] | join("-")) | join(",") }}' | Should-BeString -CaseSensitive '1-0,2-0,3-0'
+        }
+
+        It 'allows nested arrays, without flattening them' {
+            Invoke-Loom -Template '{{ [[1, 2], [3]] | length }}' | Should-BeString -CaseSensitive '2'
+            Invoke-Loom -Template '{{ [[1, 2], [3]] | get(0) | join("+") }}' | Should-BeString -CaseSensitive '1+2'
+            Invoke-Loom -Template '{{ [var:list, var:other] | get(1) | is:array }}' -Variables $variables | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'does not split on | , [ or ] inside strings' {
+            Invoke-Loom -Template '{{ ["a|b", "c,d", "]["] | join(";") }}' | Should-BeString -CaseSensitive 'a|b;c,d;]['
+        }
+
+        It 'ignores a trailing comma' {
+            Invoke-Loom -Template '{{ [1, 2,] | length }}' | Should-BeString -CaseSensitive '2'
+        }
+
+        It 'throws for more than one bracketed group' {
+            { Invoke-Loom -Template '{{ [1][2] }}' } | Should-Throw -ExceptionMessage 'Unrecognised expression: ''`[1`]`[2`]''.*'
+        }
+
+        It 'throws for items of different types: <Template>' -ForEach @(
+            @{ Template = '{{ [1, 2.5] }}'; Message = 'item 2 is `[double`], but item 1 is `[int`]' }
+            @{ Template = '{{ [1, "a"] }}'; Message = 'item 2 is `[string`], but item 1 is `[int`]' }
+            @{ Template = '{{ ["a", "b", true] }}'; Message = 'item 3 is `[bool`], but item 1 is `[string`]' }
+            @{ Template = '{{ [[1], 1] }}'; Message = 'item 2 is `[int`], but item 1 is `[array`]' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array items must all be the same type: $($Message)."
+        }
+
+        It 'throws for null items: <Template>' -ForEach @(
+            @{ Template = '{{ [1, null] }}' }
+            @{ Template = '{{ [1, var:missing] }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item 2 is null, but array items can't be null."
+        }
+
+        It 'throws for empty items: <Template>' -ForEach @(
+            @{ Template = '{{ [1, , 3] }}'; Item = 2 }
+            @{ Template = '{{ [, 1] }}'; Item = 1 }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item $($Item) is empty. Use null for no value, or remove the extra comma."
+        }
+
+        It 'throws for a piped value' {
+            { Invoke-Loom -Template '{{ "a" | [1] }}' } | Should-Throw -ExceptionMessage 'Cannot provide a value to an array literal.'
+        }
+
+        It 'counts towards the nesting depth' {
+            Invoke-Loom -Template '{{ [[1]] | length }}' -Depth 2 | Should-BeString -CaseSensitive '1'
+            { Invoke-Loom -Template '{{ [[1]] }}' -Depth 1 } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 1.'
+        }
+
+        It 'applies access rules to the actions inside' {
+            $context = New-LoomContext | Deny-LoomNamespace -Namespace 'env' -PassThru
+            { Invoke-Loom -Template '{{ [env:PATH] }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:PATH' is not allowed."
         }
     }
 
@@ -286,6 +474,154 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Multiple expressions' {
+        It 'joins the results of expressions separated by ;' {
+            Invoke-Loom -Template '{{ "a"; "b"; "c" }}' | Should-BeString -CaseSensitive 'abc'
+        }
+
+        It 'outputs nothing for expressions that return null, such as setting a variable' {
+            Invoke-Loom -Template '{{ var:items | length | var("count"); "Items: "; var:count }}' -Variables @{ items = @(1, 2, 3) } | Should-BeString -CaseSensitive 'Items: 3'
+        }
+
+        It 'shares variables with later blocks' {
+            Invoke-Loom -Template '{{ "John" | var("name"); }}Hello, {{ var:name }}!' | Should-BeString -CaseSensitive 'Hello, John!'
+        }
+
+        It 'ignores a trailing ; and empty expressions' {
+            Invoke-Loom -Template '{{ "a"; }}' | Should-BeString -CaseSensitive 'a'
+            Invoke-Loom -Template '{{ "a";; ; "b" }}' | Should-BeString -CaseSensitive 'ab'
+            Invoke-Loom -Template 'x{{ ; }}y' | Should-BeString -CaseSensitive 'xy'
+        }
+
+        It 'does not split on ; inside strings' {
+            Invoke-Loom -Template '{{ "a;b" | upper }}' | Should-BeString -CaseSensitive 'A;B'
+            Invoke-Loom -Template "{{ 'a;b' | upper }}" | Should-BeString -CaseSensitive 'A;B'
+        }
+
+        It 'does not split on ; inside brackets' {
+            Invoke-Loom -Template '{{ "a" | str:append(";") | str:append(";b") }}' | Should-BeString -CaseSensitive 'a;;b'
+        }
+
+        It 'allows expressions on separate lines' {
+            Invoke-Loom -Template "{{`n    `"a`" | upper;`n    `"b`";`n}}" | Should-BeString -CaseSensitive 'Ab'
+        }
+
+        It 'starts a fresh pipeline for each expression' {
+            Invoke-Loom -Template '{{ int:range(2) | foreach(each:value); "|"; int:range(3) | foreach(each:index) | join(",") }}' | Should-BeString -CaseSensitive "1$([System.Environment]::NewLine)2|0,1,2"
+        }
+
+        It 'applies the depth limit to each expression' {
+            Invoke-Loom -Template '{{ upper("a"); lower("B") }}' -Depth 1 | Should-BeString -CaseSensitive 'Ab'
+        }
+
+        It 'trims around a block of several expressions' {
+            Invoke-Loom -Template "x`n{{- `"a`"; `"b`" -}}`ny" | Should-BeString -CaseSensitive 'xaby'
+        }
+    }
+
+    Context 'Blocks' {
+        It 'does not end a block at }} inside a string' {
+            Invoke-Loom -Template "{{ '}}' }}" | Should-BeString -CaseSensitive '}}'
+            Invoke-Loom -Template '{{ "}}" | length }} after' | Should-BeString -CaseSensitive '2 after'
+        }
+
+        It 'does not start a block at {{ inside a string' {
+            Invoke-Loom -Template '{{ "{{" }}' | Should-BeString -CaseSensitive '{{'
+        }
+
+        It 'handles escaped quotes inside a string' {
+            Invoke-Loom -Template '{{ "a\"}}" | length }}' | Should-BeString -CaseSensitive '5'
+        }
+
+        It 'still closes a block with an unmatched quote, such as an apostrophe, and throws for the unclosed string' {
+            { Invoke-Loom -Template "{{ don't }} after" } | Should-Throw -ExceptionMessage "The expression has an unclosed string: 'don't'"
+        }
+
+        It 'leaves a block with no closing }} as text' {
+            Invoke-Loom -Template 'a {{ "b"' | Should-BeString -CaseSensitive 'a {{ "b"'
+        }
+
+        It 'throws for an empty argument: <Template>' -ForEach @(
+            @{ Template = '{{ coalesce(null,, "z") }}'; Message = "Argument 2 of 'coalesce' is empty.*" }
+            @{ Template = '{{ coalesce(, "z") }}'; Message = "Argument 1 of 'coalesce' is empty.*" }
+            @{ Template = '{{ str:append("a", , "b") }}'; Message = "Argument 2 of 'str:append' is empty.*" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'ignores a trailing comma in arguments' {
+            Invoke-Loom -Template '{{ str:upper("a",) }}' | Should-BeString -CaseSensitive 'A'
+        }
+    }
+
+    Context 'Scripts' {
+        It 'treats the whole template as expressions with -AsScript' {
+            Invoke-Loom -Template '"a"; "b" | upper; ' -AsScript | Should-BeString -CaseSensitive 'aB'
+        }
+
+        It 'runs a .loom file as a script' {
+            $expected = "Items: 3$([System.Environment]::NewLine)A, B, C"
+            Invoke-Loom -Path (Join-Path $fixtures 'script.loom') -Variables @{ items = @('a', 'b', 'c') } | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'expands a .loom file as a template with -AsScript:$false' {
+            $path = Join-Path $fixtures 'script.loom'
+            Invoke-Loom -Path $path -AsScript:$false | Should-BeString -CaseSensitive (Get-Content -Path $path -Raw)
+        }
+
+        It 'runs any file as a script with -AsScript' {
+            Invoke-Loom -Path (Join-Path $fixtures 'script.txt') -AsScript | Should-BeString -CaseSensitive 'aB'
+        }
+
+        It 'expands other files as templates by default' {
+            $path = Join-Path $fixtures 'script.txt'
+            Invoke-Loom -Path $path | Should-BeString -CaseSensitive (Get-Content -Path $path -Raw)
+        }
+
+        It 'does not apply trim markers or braces in a script' {
+            Invoke-Loom -Template '"{{- a -}}"' -AsScript | Should-BeString -CaseSensitive '{{- a -}}'
+        }
+
+        It 'returns an empty string for an empty script' {
+            Invoke-Loom -Template ' ; ' -AsScript | Should-BeEmptyString
+        }
+    }
+
+    Context 'Newlines' {
+        BeforeAll {
+            $newline = [System.Environment]::NewLine
+        }
+
+        It 'returns one line break by default' {
+            Invoke-Loom -Template '{{ string:newline }}' | Should-BeString -CaseSensitive $newline
+        }
+
+        It 'returns a number of line breaks' {
+            Invoke-Loom -Template '{{ str:newline(3) }}' | Should-BeString -CaseSensitive ($newline * 3)
+            Invoke-Loom -Template '{{ 2 | str:newline }}' | Should-BeString -CaseSensitive ($newline * 2)
+        }
+
+        It 'returns an empty string for zero' {
+            Invoke-Loom -Template '{{ str:newline(0) }}' | Should-BeEmptyString
+        }
+
+        It 'throws for a negative count' {
+            { Invoke-Loom -Template '{{ str:newline(-1) }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument must be zero or more."
+        }
+
+        It 'throws for a count that is not an integer' {
+            { Invoke-Loom -Template '{{ str:newline("2") }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument 1 must be ``[int``], but got ``[string``]."
+        }
+
+        It 'throws for more than one argument' {
+            { Invoke-Loom -Template '{{ str:newline(1, 2) }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action requires at most 1 argument, but got 2."
+        }
+
+        It 'respects the string size limit' {
+            { Invoke-Loom -Template '{{ str:newline(20) }}' -MaxStringLength 10 } | Should-Throw -ExceptionMessage "The 'string:newline' action result would be * characters, over the limit of 10."
+        }
+    }
+
     Context 'Characters and ranges' {
         It '<Name> returns a character as a string' -ForEach @(
             @{ Name = 'string:get'; Template = '{{ "abc" | string:get(1) | is:string }}' }
@@ -338,7 +674,128 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Arguments' {
+        It 'passes each:value to a generic action inside a loop' {
+            Invoke-Loom -Template '{{ ["a", "z"] | foreach(var:s | contains(each:value)) | join(",") }}' -Variables @{ s = 'abc' } | Should-BeString -CaseSensitive 'True,False'
+            Invoke-Loom -Template '{{ [0, 2] | foreach(var:s | get(each:value)) | join(",") }}' -Variables @{ s = 'abc' } | Should-BeString -CaseSensitive 'a,c'
+        }
+
+        It 'evaluates the arguments of a generic action once' {
+            $context = New-LoomContext -Variables @{ calls = 0 } | Register-LoomNamespace -Namespace 'custom'
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'tick' -Type Property -ScriptBlock {
+                $Loom.Context.Variables.calls++
+                'b'
+            } -NoPassThru
+
+            Invoke-Loom -Template '{{ "abc" | contains(custom:tick) }}:{{ var:calls }}' -Context $context | Should-BeString -CaseSensitive 'True:1'
+        }
+
+        It 'throws for arguments to an action that takes none: <Template>' -ForEach @(
+            @{ Template = '{{ "a" | upper("x") }}'; Action = 'loom:upper' }
+            @{ Template = '{{ "a" | string:upper("x") }}'; Action = 'string:upper' }
+            @{ Template = '{{ 1 | is:int(2) }}'; Action = 'is:int' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action requires no arguments, but got 1."
+        }
+
+        It 'throws when default has no argument, even for a value' {
+            { Invoke-Loom -Template '{{ "a" | default }}' } | Should-Throw -ExceptionMessage "The 'loom:default' action requires exactly 1 argument, but got 0."
+        }
+
+        It 'throws for an argument of the wrong type: <Template>' -ForEach @(
+            @{ Template = '{{ int:random("5") }}'; Action = 'int:random'; Expected = '`[int`]'; Actual = 'string' }
+            @{ Template = '{{ "x" | str:wrap(1) }}'; Action = 'string:wrap'; Expected = '`[string`]'; Actual = 'int' }
+            @{ Template = '{{ "x" | str:append(true) }}'; Action = 'string:append'; Expected = '`[string`]'; Actual = 'bool' }
+            @{ Template = '{{ "x" | str:prepend(1.5) }}'; Action = 'string:prepend'; Expected = '`[string`]'; Actual = 'double' }
+            @{ Template = '{{ 1.5 | double:round("1") }}'; Action = 'double:round'; Expected = '`[int`]'; Actual = 'string' }
+            @{ Template = '{{ 1.5 | double:add("1") }}'; Action = 'double:add'; Expected = '`[double`] or `[int`]'; Actual = 'string' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action argument 1 must be $($Expected), but got ``[$($Actual)``]."
+        }
+
+        It 'throws for a null argument: <Template>' -ForEach @(
+            @{ Template = '{{ "x" | str:append(var:missing) }}'; Action = 'string:append' }
+            @{ Template = '{{ "x" | contains(null) }}'; Action = 'string:contains' }
+            @{ Template = '{{ 1 | int:add(null) }}'; Action = 'int:add' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action argument 1 can't be null."
+        }
+
+        It 'accepts null where an action allows it' {
+            Invoke-Loom -Template '{{ var:missing | eq(null) }}|{{ var:x | contains(null) }}' -Variables @{ x = @('a', $null) } | Should-BeString -CaseSensitive 'True|True'
+        }
+
+        It 'throws for a null value piped to a typed action: <Template>' -ForEach @(
+            @{ Template = '{{ var:missing | string:upper }}'; Action = 'string:upper' }
+            @{ Template = '{{ var:missing | int:add(1) }}'; Action = 'int:add' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action value can't be null."
+        }
+
+        It 'treats a null value as false in ternary' {
+            Invoke-Loom -Template '{{ var:missing | ternary("a", "b") }}' | Should-BeString -CaseSensitive 'b'
+        }
+
+        It 'still throws for a ternary value that is not a bool' {
+            { Invoke-Loom -Template '{{ "yes" | ternary("a", "b") }}' } | Should-Throw -ExceptionMessage "The 'loom:ternary' action value must be ``[bool``], but got ``[string``]."
+        }
+
+        It 'does not treat a string as an array' {
+            { Invoke-Loom -Template '{{ "abc" | array:length }}' } | Should-Throw -ExceptionMessage "The 'array:length' action value must be ``[array``], but got ``[string``]."
+        }
+
+        It 'accepts an int for a double argument' {
+            Invoke-Loom -Template '{{ 1.5 | double:add(1) }}|{{ double:range(1, 3) | join(",") }}' | Should-BeString -CaseSensitive '2.5|1,2,3'
+        }
+    }
+
     Context 'Errors' {
+        It 'throws for an empty pipeline stage: <Template>' -ForEach @(
+            @{ Template = '{{ "a" || upper }}'; Expression = '"a" || upper' }
+            @{ Template = '{{ "a" | }}'; Expression = '"a" |' }
+            @{ Template = '{{ | upper }}'; Expression = '| upper' }
+            @{ Template = '{{ | }}'; Expression = '|' }
+            @{ Template = '{{ "a" | str:append(lower("b") |) }}'; Expression = 'lower("b") |' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The expression has an empty pipeline stage: '$($Expression)'"
+        }
+
+        It 'does not treat || inside a string as an empty pipeline stage' {
+            Invoke-Loom -Template '{{ "a||b" | upper }}' | Should-BeString -CaseSensitive 'A||B'
+        }
+
+        It 'throws for an unquoted string: <Template>' -ForEach @(
+            @{ Template = '{{ hello world }}'; Expression = 'hello world' }
+            @{ Template = '{{ var:user.name }}'; Expression = 'var:user.name' }
+            @{ Template = '{{ env:MY-VAR }}'; Expression = 'env:MY-VAR' }
+            @{ Template = '{{ upper( }}'; Expression = 'upper(' }
+            @{ Template = '{{ .5 }}'; Expression = '.5' }
+            @{ Template = '{{ +1 }}'; Expression = '+1' }
+            @{ Template = '{{ "x" | join(-) }}'; Expression = '-' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Unrecognised expression: '$($Expression)'. Strings must be in quotes, such as `"$($Expression)`"."
+        }
+
+        It 'throws for text outside a string: <Template>' -ForEach @(
+            @{ Template = '{{ "a" "b" }}'; Expression = '"a" "b"' }
+            @{ Template = '{{ "a"b }}'; Expression = '"a"b' }
+            @{ Template = "{{ 'a' 'b' }}"; Expression = "'a' 'b'" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Unrecognised expression: '$($Expression)'. Strings must be in quotes."
+        }
+
+        It 'throws for an unclosed string: <Template>' -ForEach @(
+            @{ Template = '{{ "abc }}'; Expression = '"abc' }
+            @{ Template = '{{ "a" | str:append("b) }}'; Expression = '"b' }
+            @{ Template = '{{ "abc\" }}'; Expression = '"abc\"' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The expression has an unclosed string: '$($Expression)'"
+        }
+
+        It 'keeps an escaped quote inside a string' {
+            Invoke-Loom -Template '{{ "a \" b" }}' | Should-BeString -CaseSensitive 'a \" b'
+        }
+
         It 'throws for an unknown namespace' {
             { Invoke-Loom -Template '{{ nope:thing }}' } | Should-Throw -ExceptionMessage "Unknown namespace: 'nope'"
         }
@@ -360,11 +817,11 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when a filter is given a value of the wrong type' {
-            { Invoke-Loom -Template '{{ var:x | int:add(1) }}' -Variables @{ x = 'a' } } | Should-Throw -ExceptionMessage "Value provided to filter action 'int:add' is not of the expected type 'int'*"
+            { Invoke-Loom -Template '{{ var:x | int:add(1) }}' -Variables @{ x = 'a' } } | Should-Throw -ExceptionMessage "The 'int:add' action value must be ``[int``], but got ``[string``]."
         }
 
         It 'throws the action error from inside a nested argument' {
-            { Invoke-Loom -Template '{{ int:range(2) | foreach(each:value | as:string | string:repeat) }}' } | Should-Throw -ExceptionMessage "The 'string:repeat' action requires exactly one argument."
+            { Invoke-Loom -Template '{{ int:range(2) | foreach(each:value | as:string | string:repeat) }}' } | Should-Throw -ExceptionMessage "The 'string:repeat' action requires exactly 1 argument, but got 0."
         }
     }
 
@@ -466,7 +923,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'does not take a timeout argument' {
-            { Invoke-Loom -Template '{{ "a" | matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'string:matches' action requires exactly one argument."
+            { Invoke-Loom -Template '{{ "a" | matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'loom:matches' action requires exactly 1 argument, but got 2."
+            { Invoke-Loom -Template '{{ "a" | string:matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'string:matches' action requires exactly 1 argument, but got 2."
         }
 
         It 'throws for an invalid pattern' {
@@ -678,6 +1136,23 @@ Describe 'Invoke-Loom' {
             { Invoke-Loom -Template '{{ int:range(5001) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'int:range' action result would be 5001 items, over the limit of 5000."
         }
 
+        It 'uses the trim mode of a supplied context' {
+            $context = New-LoomContext -TrimMode Space
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive "a`n1"
+        }
+
+        It 'uses -TrimMode over the trim mode of a supplied context, without changing the context' {
+            $context = New-LoomContext -TrimMode Space
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context -TrimMode All | Should-BeString -CaseSensitive 'a1'
+            $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'Space'
+        }
+
+        It 'trims all whitespace for a supplied context without a trim mode' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('TrimMode')
+            Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive 'a1'
+        }
+
         It 'uses a depth of 10 for a supplied context without one' {
             $context = New-LoomContext
             $context.Defaults.Remove('Depth')
@@ -744,6 +1219,7 @@ Describe 'New-LoomContext' {
         $context.Defaults.RegexTimeout | Should-Be 1000
         $context.Defaults.MaxStringLength | Should-Be 500000
         $context.Defaults.MaxRangeSize | Should-Be 5000
+        $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'All'
     }
 
     It 'stores the supplied variables' {
@@ -783,6 +1259,14 @@ Describe 'New-LoomContext' {
         $context = New-LoomContext -MaxStringLength 100 -MaxRangeSize 10
         $context.Defaults.MaxStringLength | Should-Be 100
         $context.Defaults.MaxRangeSize | Should-Be 10
+    }
+
+    It 'sets the trim mode' {
+        (New-LoomContext -TrimMode Line).Defaults.TrimMode | Should-BeString -CaseSensitive 'Line'
+    }
+
+    It 'throws for an unknown trim mode' {
+        { New-LoomContext -TrimMode 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }
 
     It 'throws for size limits less than 1' {
@@ -879,13 +1363,27 @@ Describe 'Register-LoomAction' {
     Context 'Registration' {
         It 'adds a named action with its settings' {
             $sb = { 'x' }
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType ([string]) -ArgumentType @([int]) -ScriptBlock $sb -NoPassThru
+            $argumentType = New-LoomArgumentType -Type ([int])
+            $valueType = New-LoomArgumentType -Type ([string])
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType $valueType -MinArguments 1 -MaxArguments 2 -ArgumentType $argumentType -ScriptBlock $sb -NoPassThru
 
             $action = $context.Actions['custom']['thing']
             $action.Type | Should-BeString -CaseSensitive 'Filter'
-            $action.ValueType | Should-Be ([string])
-            Should-BeCollection -Actual $action.ArgumentType -Expected @([int])
+            $action.ValueType | Should-BeSame $valueType
+            $action.MinArguments | Should-Be 1
+            $action.MaxArguments | Should-Be 2
+            $action.ArgumentType.Length | Should-Be 1
+            $action.ArgumentType[0] | Should-BeSame $argumentType
             $action.ScriptBlock | Should-BeSame $sb
+        }
+
+        It 'takes no arguments by default' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ScriptBlock { 'x' } -NoPassThru
+
+            $action = $context.Actions['custom']['thing']
+            $action.MinArguments | Should-Be 0
+            $action.MaxArguments | Should-Be 0
+            $action.ArgumentType.Length | Should-Be 0
         }
 
         It 'adds a wildcard action when no name is supplied' {
@@ -924,11 +1422,54 @@ Describe 'Register-LoomAction' {
         }
 
         It 'throws when ValueType is supplied for a <_> action' -ForEach @('Property', 'Function') {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type $_ -ValueType ([string]) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type $_ -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
         }
 
-        It 'throws when ArgumentType is supplied for a Property action' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ArgumentType @([int]) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType can only be specified for Function and Filter type actions.'
+        It 'throws for a ValueType not created with New-LoomArgumentType' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType @{ Type = [string] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType was not created with New-LoomArgumentType.'
+        }
+
+        It 'throws for a lazy ValueType' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType (New-LoomArgumentType -Lazy) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType cannot be lazy, as the value is always evaluated.'
+        }
+
+        It 'throws when arguments are supplied for a Property action: <Name>' -ForEach @(
+            @{ Name = 'MinArguments'; Splat = @{ MinArguments = 1; MaxArguments = 1 } }
+            @{ Name = 'MaxArguments'; Splat = @{ MaxArguments = 1 } }
+            @{ Name = 'ArgumentType'; Splat = @{ MaxArguments = 1; ArgumentType = 'entry' } }
+        ) {
+            # the module isn't loaded during discovery, so create the entry here
+            if ($Splat.ArgumentType -eq 'entry') {
+                $Splat.ArgumentType = New-LoomArgumentType
+            }
+
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property @Splat -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'Property type actions cannot take arguments*'
+        }
+
+        It 'throws for a negative <_>' -ForEach @('MinArguments', 'MaxArguments') {
+            $splat = @{ $_ = -1 }
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter @splat -ScriptBlock { 'x' } } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+
+        It 'throws when MinArguments is more than MaxArguments' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 2 -MaxArguments 1 -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'MinArguments (2) cannot be more than MaxArguments (1).'
+        }
+
+        It 'throws when there are more ArgumentType entries than MaxArguments' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ArgumentType (New-LoomArgumentType) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'There are more ArgumentType entries (1) than MaxArguments (0).'
+        }
+
+        It 'throws for an ArgumentType entry not created with New-LoomArgumentType' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType @{ Type = [int] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType entry 1 was not created with New-LoomArgumentType.'
+        }
+
+        It 'throws when an argument without a default comes after one with a default' {
+            $types = @((New-LoomArgumentType -Default 'a'), (New-LoomArgumentType))
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 2 -ArgumentType $types -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType entry 2 has no default, but comes after entry 1, which has one.*'
+        }
+
+        It 'throws when MinArguments means a default would never be used' {
+            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Default 'a') -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'MinArguments (1) means argument 1 is always supplied, so its default would never be used.'
         }
     }
 
@@ -958,28 +1499,157 @@ Describe 'Register-LoomAction' {
             Invoke-Loom -Template '{{ custom:shout("hi") }}' -Context $context | Should-BeString -CaseSensitive 'hi!0'
         }
 
-        It 'passes unevaluated arguments that can be evaluated with Invoke-LoomAst' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -ScriptBlock {
-                $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
-                "$($greeting), $($Loom.Value)!"
+        It 'passes evaluated arguments' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+                "$($Loom.Arguments[0]), $($Loom.Value)!"
             } -NoPassThru
             Invoke-Loom -Template '{{ var:name | custom:greet(var:greeting | upper) }}' -Context $context -Variables @{ name = 'John'; greeting = 'hi' } | Should-BeString -CaseSensitive 'HI, John!'
         }
 
         It 'passes a piped value to a Function action as its first argument' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'sum' -Type Function -ScriptBlock {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'sum' -Type Function -MaxArguments ([int]::MaxValue) -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
                 $total = 0
                 foreach ($arg in $Loom.Arguments) {
-                    $total += Invoke-LoomAst -Ast $arg.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+                    $total += $arg
                 }
                 $total
             } -NoPassThru
-            Invoke-Loom -Template '{{ 1 | custom:sum(2, 3) }}|{{ custom:sum(2, 3) }}' -Context $context | Should-BeString -CaseSensitive '6|5'
+            Invoke-Loom -Template '{{ 1 | custom:sum(2, 3) }}|{{ custom:sum(2, 3) }}|{{ custom:sum }}' -Context $context | Should-BeString -CaseSensitive '6|5|0'
+        }
+
+        It 'passes the action name as $Loom.Action' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'name' -Type Filter -ScriptBlock { $Loom.Action } -NoPassThru
+            Invoke-Loom -Template '{{ "x" | cst:name }}' -Context $context | Should-BeString -CaseSensitive 'custom:name'
+        }
+
+        It 'passes a collection argument as one argument' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'count' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
+                "$($Loom.Arguments.Count):$($Loom.Arguments[0].Count)"
+            } -NoPassThru
+            Invoke-Loom -Template '{{ custom:count([1, 2, 3]) }}|{{ custom:count(["a"]) }}' -Context $context | Should-BeString -CaseSensitive '1:3|1:1'
+        }
+
+        It 'throws for the wrong number of arguments: <Template>' -ForEach @(
+            @{ Min = 0; Max = 0; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires no arguments, but got 1." }
+            @{ Min = 1; Max = 1; Template = '{{ "x" | custom:thing }}'; Message = "The 'custom:thing' action requires exactly 1 argument, but got 0." }
+            @{ Min = 2; Max = 2; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires exactly 2 arguments, but got 1." }
+            @{ Min = 1; Max = [int]::MaxValue; Template = '{{ "x" | custom:thing }}'; Message = "The 'custom:thing' action requires at least 1 argument, but got 0." }
+            @{ Min = 2; Max = [int]::MaxValue; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires at least 2 arguments, but got 1." }
+            @{ Min = 0; Max = 1; Template = '{{ "x" | custom:thing(1, 2) }}'; Message = "The 'custom:thing' action requires at most 1 argument, but got 2." }
+            @{ Min = 0; Max = 2; Template = '{{ "x" | custom:thing(1, 2, 3) }}'; Message = "The 'custom:thing' action requires at most 2 arguments, but got 3." }
+            @{ Min = 1; Max = 2; Template = '{{ "x" | custom:thing(1, 2, 3) }}'; Message = "The 'custom:thing' action requires 1 to 2 arguments, but got 3." }
+        ) {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments $Min -MaxArguments $Max -ScriptBlock { 'x' } -NoPassThru
+            { Invoke-Loom -Template $Template -Context $context } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'checks the number of arguments before evaluating any' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ScriptBlock { 'x' } -NoPassThru
+            { Invoke-Loom -Template '{{ "x" | custom:thing(nope:fail) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action requires no arguments, but got 1."
+        }
+
+        It 'throws for an argument of the wrong type' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 2 -MaxArguments 2 -ArgumentType @(
+                New-LoomArgumentType -Type ([string])
+                New-LoomArgumentType -Type ([int])
+            ) -ScriptBlock { 'x' } -NoPassThru
+            { Invoke-Loom -Template '{{ "x" | custom:thing("a", "b") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 2 must be ``[int``], but got ``[string``]."
+        }
+
+        It 'accepts any one of several types' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Arguments[0] } -NoPassThru
+            Invoke-Loom -Template '{{ "x" | custom:thing(1) }}|{{ "x" | custom:thing(1.5) }}' -Context $context | Should-BeString -CaseSensitive '1|1.5'
+            { Invoke-Loom -Template '{{ "x" | custom:thing("1") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 must be ``[int``] or ``[double``], but got ``[string``]."
+        }
+
+        It 'throws for a null argument, unless it allows null' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock { 'x' } -NoPassThru
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -AllowNull) -ScriptBlock { $null -eq $Loom.Arguments[0] } -NoPassThru
+
+            { Invoke-Loom -Template '{{ "x" | custom:strict(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action argument 1 can't be null."
+            Invoke-Loom -Template '{{ "x" | custom:loose(null) }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'applies the last ArgumentType entry to any arguments after it' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments ([int]::MaxValue) -ArgumentType @(
+                New-LoomArgumentType -Type ([string])
+                New-LoomArgumentType -Type ([int])
+            ) -ScriptBlock { $Loom.Arguments -join ',' } -NoPassThru
+
+            Invoke-Loom -Template '{{ "x" | custom:thing("a", 1, 2, 3) }}' -Context $context | Should-BeString -CaseSensitive 'a,1,2,3'
+            { Invoke-Loom -Template '{{ "x" | custom:thing("a", 1, 2, "b") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 4 must be ``[int``], but got ``[string``]."
+        }
+
+        It 'adds the defaults of arguments that are not supplied' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 3 -ArgumentType @(
+                New-LoomArgumentType -Type ([string])
+                New-LoomArgumentType -Type ([string]) -Default '!'
+                New-LoomArgumentType -Type ([int]) -Default 1
+            ) -ScriptBlock { "$($Loom.Arguments.Count):$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1] * $Loom.Arguments[2])" } -NoPassThru
+
+            Invoke-Loom -Template '{{ "John" | custom:say("Hi") }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John!'
+            Invoke-Loom -Template '{{ "John" | custom:say("Hi", "?") }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John?'
+            Invoke-Loom -Template '{{ "John" | custom:say("Hi", "?", 3) }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John???'
+        }
+
+        It 'leaves lazy arguments unevaluated, for Invoke-LoomArgument' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'twice' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+                $Loom.Arguments[0].ContainsKey('Ast')
+                $Loom.Metadata.Value = 'a'
+                Invoke-LoomArgument -Loom $Loom -Index 0
+                $Loom.Metadata.Value = 'b'
+                Invoke-LoomArgument -Loom $Loom -Index 0
+            } -NoPassThru
+
+            Invoke-Loom -Template '{{ "x" | custom:twice(each:value | upper) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'True,A,B'
+        }
+
+        It 'does not evaluate a lazy argument that is not used' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'first' -Type Filter -MinArguments 2 -MaxArguments 2 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+                Invoke-LoomArgument -Loom $Loom -Index 0
+            } -NoPassThru
+
+            Invoke-Loom -Template '{{ "x" | custom:first("a", nope:fail) }}' -Context $context | Should-BeString -CaseSensitive 'a'
+        }
+
+        It 'passes a piped value to a lazy first argument of a Function action' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'echo' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+                return , (Invoke-LoomArgument -Loom $Loom -Index 0)
+            } -NoPassThru
+
+            Invoke-Loom -Template '{{ [1, 2] | custom:echo | length }}' -Context $context | Should-BeString -CaseSensitive '2'
         }
 
         It 'throws when a Filter action is piped a value that is not its ValueType' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ValueType ([string]) -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
-            { Invoke-Loom -Template '{{ 5 | custom:shout }}' -Context $context } | Should-Throw -ExceptionMessage "Value provided to filter action 'custom:shout' is not of the expected type 'string'*"
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
+            { Invoke-Loom -Template '{{ 5 | custom:shout }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:shout' action value must be ``[string``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ custom:shout(5) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:shout' action value must be ``[string``], but got ``[int``]."
+        }
+
+        It 'accepts a value of any one of several types' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'half' -Type Filter -ValueType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value / 2 } -NoPassThru
+            Invoke-Loom -Template '{{ 5 | custom:half }}|{{ 5.0 | custom:half }}' -Context $context | Should-BeString -CaseSensitive '2.5|2.5'
+            { Invoke-Loom -Template '{{ "5" | custom:half }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:half' action value must be ``[int``] or ``[double``], but got ``[string``]."
+        }
+
+        It 'throws for a null value, unless it allows null' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } -NoPassThru
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
+
+            { Invoke-Loom -Template '{{ var:missing | custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action value can't be null."
+            Invoke-Loom -Template '{{ var:missing | custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'allows a null value without a ValueType' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'any' -Type Filter -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
+            Invoke-Loom -Template '{{ var:missing | custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'uses the ValueType default only when there is no value at all' {
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -MaxArguments 1 -ValueType (New-LoomArgumentType -Type ([string]) -Default 'World') -ScriptBlock { "Hello, $($Loom.Value)!" } -NoPassThru
+
+            Invoke-Loom -Template '{{ custom:greet }}|{{ "John" | custom:greet }}|{{ custom:greet("Jane") }}' -Context $context | Should-BeString -CaseSensitive 'Hello, World!|Hello, John!|Hello, Jane!'
+            { Invoke-Loom -Template '{{ var:missing | custom:greet }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:greet' action value can't be null."
         }
 
         It 'keeps a single-item collection returned with the comma operator' {

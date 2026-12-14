@@ -81,7 +81,7 @@ The [Custom Actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/)
 
 ## 📘 Documentation
 
-Documentation lives in `docs`, and is built with [MkDocs](https://www.mkdocs.org) and [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/). To build it, you'll need PowerShell 7, the [`platyPS`](https://github.com/PowerShell/platyPS) module, and `pip install mkdocs mkdocs-material`. Then:
+Documentation lives in `docs`, and is built with [MkDocs](https://www.mkdocs.org) and [Material for MkDocs](https://squidfunk.github.io/mkdocs-material/). To build it, you'll need PowerShell 7. The build installs `pip` if it's missing (and Python, with Chocolatey, brew, apt-get or yum, if there's none), and the pinned versions of [`platyPS`](https://github.com/PowerShell/platyPS), MkDocs and Material for MkDocs (with `pip`) if they're missing. Then:
 
 ```powershell
 Invoke-Build Docs

@@ -29,6 +29,9 @@ Invoke-Loom -Path ./appsettings.template.json -Variables @{ name = 'Orders-API';
 !!! tip
     Booleans output as `True` and `False`. For lower case, like JSON needs, use `ternary("true", "false")`.
 
+!!! tip
+    Use `{{-` and `-}}` to keep expressions on their own lines in a file without leaving extra line breaks in the output. See [Whitespace Control](Template-Syntax.md#whitespace-control).
+
 ## Writing Files
 
 `-OutFile` writes the result to a file instead of returning it, as UTF-8 with no trailing newline:
