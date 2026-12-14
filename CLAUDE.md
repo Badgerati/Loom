@@ -96,3 +96,4 @@ Use the `write-action` skill to add or change an action or namespace. Rules for 
 - **Comment-based help:** put it directly **above** the `function` keyword, not inside the body, and only for public functions. Include `.SYNOPSIS`, `.DESCRIPTION`, a `.PARAMETER` entry for each parameter, and at least one `.EXAMPLE`. This help is the source of the generated docs.
 - **Errors:** throw on failure with a clear message.
 - **Linting:** code must pass PSScriptAnalyzer with no findings.
+- **Line endings:** every text file uses CRLF (`.gitattributes` sets `* text=auto eol=crlf`). Write new and edited files with CRLF, and check with `git ls-files --eol` that none are `w/lf` or `w/mixed` before finishing.
