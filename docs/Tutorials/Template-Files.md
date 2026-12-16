@@ -2,7 +2,7 @@
 
 ## Reading Files
 
-Pass a path to `-Path` on [Invoke-Loom](../Functions/Invoke-Loom.md). Any text file works. Given `appsettings.template.json`:
+Pass a path to `-Path` on [Invoke-Loom](../Functions/Invoke-Loom.md). Any text file works, read as UTF-8 (unless it has a byte order mark for another encoding). Given `appsettings.template.json`:
 
 ```json
 {
@@ -31,6 +31,9 @@ Invoke-Loom -Path ./appsettings.template.json -Variables @{ name = 'Orders-API';
 
 !!! tip
     Use `{{-` and `-}}` to keep expressions on their own lines in a file without leaving extra line breaks in the output. See [Whitespace Control](Template-Syntax.md#whitespace-control).
+
+!!! tip
+    Share parts between templates, such as a header or footer, with [template:include](Includes.md).
 
 ## Writing Files
 

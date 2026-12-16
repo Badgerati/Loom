@@ -82,6 +82,7 @@ nav:
       - Logic: Tutorials/Logic.md
       - Loops: Tutorials/Loops.md
       - Template Files: Tutorials/Template-Files.md
+      - Includes: Tutorials/Includes.md
       - Scripts: Tutorials/Scripts.md
       - Custom Actions: Tutorials/Custom-Actions.md
       - Security: Tutorials/Security.md
@@ -94,12 +95,14 @@ nav:
           - dict: Tutorials/Namespaces/Dict.md
           - as: Tutorials/Namespaces/As.md
           - is: Tutorials/Namespaces/Is.md
+          - template: Tutorials/Namespaces/Template.md
   - Functions:
       - Approve-LoomAction: Functions/Approve-LoomAction.md
       - Approve-LoomNamespace: Functions/Approve-LoomNamespace.md
       - ConvertTo-LoomString: Functions/ConvertTo-LoomString.md
       - Deny-LoomAction: Functions/Deny-LoomAction.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
+      - Get-LoomVariable: Functions/Get-LoomVariable.md
       - Invoke-Loom: Functions/Invoke-Loom.md
       - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
       - Invoke-LoomAst: Functions/Invoke-LoomAst.md
@@ -107,3 +110,4 @@ nav:
       - New-LoomContext: Functions/New-LoomContext.md
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
+      - Set-LoomVariable: Functions/Set-LoomVariable.md

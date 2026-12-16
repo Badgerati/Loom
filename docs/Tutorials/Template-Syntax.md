@@ -164,6 +164,7 @@ There are three kinds of action:
 | `var` | `v` | [Variables](Variables.md) |
 | `env` | | [Environment variables](Variables.md#environment-variables) |
 | `each` | | The current item in a [loop](Loops.md) |
+| `template` | `tpl` | [Including other templates](Includes.md) |
 | `string` | `str` | [Strings](Namespaces/String.md) |
 | `int` | | [Whole numbers](Namespaces/Int.md) |
 | `double` | `dbl` | [Decimals](Namespaces/Double.md) |

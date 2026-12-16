@@ -198,3 +198,70 @@ function Remove-LoomTemplateWhitespace {
 
     return $Value
 }
+
+function Get-LoomTemplateToken {
+    param(
+        [Parameter()]
+        [string]
+        $Template,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $TrimMode,
+
+        [switch]
+        $AsScript
+    )
+
+    if ([string]::IsNullOrEmpty($Template)) {
+        return , @()
+    }
+
+    # a script is all expressions, so it's one block. trim markers are applied while tokenising
+    if ($AsScript) {
+        return , @(@{ Type = 'Expression'; Value = $Template })
+    }
+
+    return , @(ConvertFrom-LoomTemplate -Template $Template -TrimMode $TrimMode)
+}
+
+function Invoke-LoomTemplate {
+    param(
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [hashtable[]]
+        $Tokens,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context
+    )
+
+    # parse and render each token
+    $output = foreach ($token in $Tokens) {
+        # if the token is text, return value as-is
+        if ($token.Type -ieq 'Text') {
+            $token.Value
+            continue
+        }
+
+        # otherwise, the block holds one or more expressions split by ";". empty expressions, such as in "{{ }}" or
+        # after a trailing ";", output nothing
+        if ($null -eq $token.Expressions) {
+            $token.Expressions = @(Split-LoomExpression -Expression $token.Value -Separator ';' | Where-Object { !([string]::IsNullOrWhiteSpace($_)) })
+            $token.Asts = New-Object -TypeName 'object[]' -ArgumentList $token.Expressions.Length
+        }
+
+        # convert each expression to an AST just before it runs, and keep it on the token so an included template is
+        # only parsed once, then invoke it to get its value
+        for ($i = 0; $i -lt $token.Expressions.Length; $i++) {
+            if ($null -eq $token.Asts[$i]) {
+                $token.Asts[$i] = ConvertTo-LoomAst -Expression $token.Expressions[$i] -MaxDepth $Context.Defaults.Depth
+            }
+
+            ConvertTo-LoomString -Value (Invoke-LoomAst -Ast $token.Asts[$i] -Context $Context)
+        }
+    }
+
+    return (-join $output)
+}

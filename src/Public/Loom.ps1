@@ -16,7 +16,7 @@ The template string to expand. Can be piped in.
 
 .PARAMETER Path
 The path to a file containing the template to expand. A file ending in ".loom" is treated as a script, unless
-AsScript is set to $false.
+AsScript is set to $false. The file is read as UTF-8, unless it starts with a byte order mark for another encoding.
 
 .PARAMETER Variables
 A hashtable of variables to expose to the template through the "var" namespace. When a Context is also supplied,
@@ -65,6 +65,13 @@ plus at most one line break. "Space" removes only spaces and tabs. The default i
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER IncludePath
+Extra folders that "template:include" can include templates from, along with their sub-folders. Relative folders are
+from the current location. A template loaded with Path can always include templates from its own folder and its
+sub-folders; a template supplied as a string can only include from these folders, using absolute paths. When a
+Context is supplied, the context's folders are used unless this parameter is supplied, in which case it applies to
+this call only; the context itself is not changed.
+
 .PARAMETER AsScript
 Treats the whole template as expressions, as if it were all inside one "{{ }}" block, without needing "{{" and "}}".
 Expressions are separated by ";", and their results are joined with nothing between them. This is set
@@ -84,6 +91,9 @@ Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './ou
 
 .EXAMPLE
 Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
+
+.EXAMPLE
+Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
 #>
 function Invoke-Loom {
     [CmdletBinding()]
@@ -139,13 +149,27 @@ function Invoke-Loom {
         [string]
         $TrimMode = 'All',
 
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]
+        $IncludePath = @(),
+
         [switch]
         $AsScript
     )
 
-    # retrieve template from file if a path is provided - a ".loom" file is a script, unless -AsScript says otherwise
+    # retrieve template from file if a path is provided - a ".loom" file is a script, unless -AsScript says otherwise.
+    # its full path is kept, so it can include templates from its own folder
+    $templatePath = $null
+
     if ($PSCmdlet.ParameterSetName -ieq 'File') {
-        $Template = Get-Content -Path $Path -Raw -Force -ErrorAction Stop
+        $templatePath = [System.IO.Path]::GetFullPath($PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path))
+        if (![System.IO.File]::Exists($templatePath)) {
+            throw "The template file '$($templatePath)' doesn't exist."
+        }
+
+        # read as UTF-8, like included templates - Windows PowerShell 5.1's Get-Content reads files without a BOM as ANSI
+        $Template = [System.IO.File]::ReadAllText($templatePath, [System.Text.UTF8Encoding]::new($false))
 
         if (!$PSBoundParameters.ContainsKey('AsScript') -and ([System.IO.Path]::GetExtension($Path) -ieq '.loom')) {
             $AsScript = $true
@@ -159,7 +183,7 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -TrimMode $TrimMode
+        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -TrimMode $TrimMode -IncludePath $IncludePath
     }
     else {
         foreach ($key in $Variables.Keys) {
@@ -196,6 +220,10 @@ function Invoke-Loom {
             $Context.Defaults.TrimMode = $TrimMode
         }
 
+        if ($PSBoundParameters.ContainsKey('IncludePath')) {
+            $Context.Defaults.IncludePath = (Resolve-LoomIncludeFolder -Path $IncludePath)
+        }
+
         # a context built by hand may not have a depth or trim mode
         if ($null -eq $Context.Defaults.Depth) {
             $Context.Defaults.Depth = 10
@@ -206,35 +234,13 @@ function Invoke-Loom {
         }
     }
 
-    # tokenise the template - a script is all expressions, so it's one block. trim markers are applied while tokenising
-    if ($AsScript) {
-        $tokens = @(@{ Type = 'Expression'; Value = $Template })
-    }
-    else {
-        $tokens = @(ConvertFrom-LoomTemplate -Template $Template -TrimMode $Context.Defaults.TrimMode)
-    }
+    # each call has its own variable scopes and includes, which start from the template's folder when it's a file
+    $Context.Scopes = [System.Collections.Generic.List[hashtable]]::new()
+    $Context.Includes = New-LoomIncludeState -Context $Context -TemplatePath $templatePath
 
-    # parse and render each token
-    $output = foreach ($token in $tokens) {
-        # if the token is text, return value as-is
-        if ($token.Type -ieq 'Text') {
-            $token.Value
-            continue
-        }
-
-        # otherwise, the block holds one or more expressions split by ";" - convert each to an AST and invoke it to
-        # get its value. empty expressions, such as in "{{ }}" or after a trailing ";", output nothing
-        foreach ($expression in @(Split-LoomExpression -Expression $token.Value -Separator ';')) {
-            if ([string]::IsNullOrWhiteSpace($expression)) {
-                continue
-            }
-
-            $ast = ConvertTo-LoomAst -Expression $expression -MaxDepth $Context.Defaults.Depth
-            ConvertTo-LoomString -Value (Invoke-LoomAst -Ast $ast -Context $Context)
-        }
-    }
-
-    $output = -join $output
+    # tokenise and render the template - trim markers are applied while tokenising
+    $tokens = Get-LoomTemplateToken -Template $Template -TrimMode $Context.Defaults.TrimMode -AsScript:$AsScript
+    $output = Invoke-LoomTemplate -Tokens $tokens -Context $Context
 
     # if we have an output file, write to it
     if ($OutFile) {
@@ -284,6 +290,11 @@ How much whitespace the trim markers remove: "{{-" trims the template text befor
 text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
 plus at most one line break. "Space" removes only spaces and tabs. The default is "All".
 
+.PARAMETER IncludePath
+Extra folders that "template:include" can include templates from, along with their sub-folders. Relative folders are
+from the current location. A template loaded with Invoke-Loom's Path can always include templates from its own folder
+and its sub-folders; a template supplied as a string can only include from these folders, using absolute paths.
+
 .EXAMPLE
 $context = New-LoomContext -Variables @{ name = 'John' }
 '{{ var:name | upper }}' | Invoke-Loom -Context $context
@@ -324,7 +335,12 @@ function New-LoomContext {
         [Parameter()]
         [ValidateSet('All', 'Line', 'Space')]
         [string]
-        $TrimMode = 'All'
+        $TrimMode = 'All',
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]
+        $IncludePath = @()
     )
 
     # build context
@@ -334,6 +350,7 @@ function New-LoomContext {
 
     $context = @{
         Variables = $Variables
+        Scopes    = [System.Collections.Generic.List[hashtable]]::new()
         Actions   = @{}
         Aliases   = @{}
         Access    = @{
@@ -347,6 +364,7 @@ function New-LoomContext {
             MaxStringLength = $MaxStringLength
             MaxRangeSize    = $MaxRangeSize
             TrimMode        = $TrimMode
+            IncludePath     = (Resolve-LoomIncludeFolder -Path $IncludePath)
         }
     }
 

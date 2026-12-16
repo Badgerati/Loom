@@ -90,6 +90,48 @@ $context | Register-LoomAction -Namespace 'text' -Name 'orelse' -Type Filter -Va
 # (no title)
 ```
 
+To write a loop, copy `$Loom.Metadata` first, so your loop's `each:value` and `each:index` don't replace an outer loop's, and pass `-NewScope`, so each item gets its own [variable scope](Variables.md#scopes):
+
+```powershell
+$context | Register-LoomNamespace -Namespace 'count' -NoPassThru
+
+$context | Register-LoomAction -Namespace 'count' -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    New-LoomArgumentType -Lazy -AllowNull
+) -ScriptBlock {
+    $Loom.Metadata = $Loom.Metadata.Clone()
+    $results = [System.Collections.Generic.List[object]]::new()
+
+    for ($i = 0; $i -lt $Loom.Value; $i++) {
+        $Loom.Metadata.Index = $i
+        $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope))
+    }
+
+    return , $results.ToArray()
+} -NoPassThru
+
+'{{ 3 | count:times(each:index | int:multiply(10)) | join(", ") }}' | Invoke-Loom -Context $context
+# 0, 10, 20
+```
+
+## Variables
+
+Read and set variables with [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md), which follow the [scope](Variables.md#scopes) rules. `$Loom.Context.Variables` only holds the outermost variables:
+
+```powershell
+$context | Register-LoomAction -Namespace 'count' -Name 'next' -Type Property -ScriptBlock {
+    $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
+    if ($null -eq $count) {
+        $count = 0
+    }
+
+    Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
+    return ($count + 1)
+} -NoPassThru
+
+'{{ count:next }}, {{ count:next }}, {{ count:next }}' | Invoke-Loom -Context $context
+# 1, 2, 3
+```
+
 ## Properties
 
 Properties take no arguments and only start a pipeline. Leave out `-Name` to handle every name in the namespace; the name used is in `$Loom.Name`:
@@ -127,7 +169,7 @@ $context | Register-LoomAction -Namespace 'text' -Name 'words' -Type Filter -Val
 |---|---|
 | `Value` | The piped value (functions get it as their first argument instead) |
 | `Arguments` | The evaluated arguments, plus the defaults of any left out (lazy ones are evaluated with [Invoke-LoomArgument](../Functions/Invoke-LoomArgument.md)) |
-| `Context` | The context: `Variables`, `Actions`, `Aliases` and `Defaults` |
+| `Context` | The context: `Variables`, `Actions`, `Aliases` and `Defaults` (use [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md) for variables) |
 | `Namespace` | The namespace the action was called from |
 | `Action` | The action's full name, such as `text:pad` |
 | `Metadata` | Pipeline state, like the current loop item |

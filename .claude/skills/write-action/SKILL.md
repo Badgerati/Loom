@@ -25,6 +25,7 @@ Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Arg
   - `-AllowNull`: otherwise `$null` throws. Needed for comparisons (`eq(null)`) and arguments passed through to another action.
   - `-Default`: makes the argument optional, and its value is added to `$Loom.Arguments`. Defaults must come last, after `-MinArguments`. Don't use defaults when the number of arguments changes what they mean (such as `range(end)` versus `range(start, end)`). Declare the types, then branch on `$Loom.Arguments.Count`.
   - `-Lazy`: the argument stays `@{ Ast = ... }`. Use it when the argument is evaluated per item (`foreach`, `where`), or only sometimes (`ternary`, `default`, `coalesce`, `and`, `or`). Evaluate it with `Invoke-LoomArgument -Loom $Loom -Index $i`, which uses the current `$Loom.Metadata` and applies the same checks. Lazy arguments usually need `-AllowNull`.
+  - **Loops:** set `$Loom.Metadata = $Loom.Metadata.Clone()` before the loop, so its `Value`/`Index` don't replace an outer loop's, and evaluate each item with `Invoke-LoomArgument ... -NewScope`, so variables created for an item don't outlive it (see `foreach` and `where` in `Loom.ps1`).
 - Share an entry or a splat between actions with the same arguments (see `$intArgument` in `Int.ps1`).
 
 ## The script block
@@ -32,6 +33,7 @@ Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Arg
 - Read everything from `$Loom`: `Value`, `Arguments` (values), `Context`, `Namespace`, `Action` (`'ns:name'`), `Metadata`, and `Name` for wildcards. It's the only variable passed in.
 - Don't re-check what the declaration covers (count, types, null). Only check value ranges (zero or more, min ≤ max, not zero for division). Throw a message that names the action: `"The 'string:repeat' action argument must be zero or more."`
 - Return collections with the comma operator (`return , $result`, `return , $Loom.Value`).
+- Read and write variables with `Get-LoomVariable`/`Set-LoomVariable -Context $Loom.Context`, never `$Loom.Context.Variables`, which skips the scopes.
 - Use `Test-LoomArray` for "is this an array", `Test-LoomRegexMatch` for any regex, and `Assert-LoomSizeLimit` before building output whose size comes from an argument (see CLAUDE.md).
 - To pass the work to the namespace that matches the value's type (as the generic `loom` filters do), call `Resolve-LoomActionByType -Name '<name>' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context`. It passes the values on without evaluating them again, and skips access checks. Declare the router's arguments with `-AllowNull` and no `-Type`, so the target action's rules give the error.
 

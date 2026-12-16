@@ -92,6 +92,11 @@ The $Loom hashtable of the running action.
 .PARAMETER Index
 The position of the argument, from 0.
 
+.PARAMETER NewScope
+When supplied, the argument is evaluated in a new variable scope, like each item of "foreach". Variables it creates
+are removed once it's evaluated, while variables that already exist are still updated. Use this when evaluating an
+argument once per item.
+
 .EXAMPLE
 $context | Register-LoomAction -Namespace 'logic' -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
@@ -112,7 +117,10 @@ function Invoke-LoomArgument {
         [Parameter(Mandatory = $true)]
         [ValidateRange(0, [int]::MaxValue)]
         [int]
-        $Index
+        $Index,
+
+        [switch]
+        $NewScope
     )
 
     # not supplied, and no default
@@ -128,8 +136,20 @@ function Invoke-LoomArgument {
         return , $argument
     }
 
-    # evaluate the lazy argument now, with the current metadata, and check it like any other argument
-    $value = Invoke-LoomAst -Ast $argument.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+    # evaluate the lazy argument now, with the current metadata, and check it like any other argument. a new scope
+    # holds the variables it creates, and is closed even if it throws
+    if ($NewScope) {
+        Push-LoomScope -Context $Loom.Context
+    }
+
+    try {
+        $value = Invoke-LoomAst -Ast $argument.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+    }
+    finally {
+        if ($NewScope) {
+            Pop-LoomScope -Context $Loom.Context
+        }
+    }
     Assert-LoomArgumentValue -ArgumentType $argumentType -Value $value -Description "The '$($Loom.Action)' action argument $($Index + 1)"
 
     return , $value

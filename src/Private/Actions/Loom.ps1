@@ -32,8 +32,8 @@ function Register-LoomActionLoomFilter {
         New-LoomArgumentType -Type ([string])
         New-LoomArgumentType -Type ([bool]) -Default $false
     ) -ScriptBlock {
-        # 1st arg is variable name
-        $Loom.Context.Variables[$Loom.Arguments[0]] = $Loom.Value
+        # 1st arg is variable name - updated in the scope that holds it, else created in the current scope
+        Set-LoomVariable -Context $Loom.Context -Name $Loom.Arguments[0] -Value $Loom.Value
 
         # 2nd arg is if we want to passthru the value after setting the variable
         if (!$Loom.Arguments[1]) {
@@ -107,11 +107,14 @@ function Register-LoomActionLoomFilter {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
+        # a copy of the metadata, so this loop's item doesn't replace an outer loop's
+        $Loom.Metadata = $Loom.Metadata.Clone()
+
         foreach ($value in $Loom.Value) {
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
-            $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0))
+            $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope))
             $index++
         }
 
@@ -122,11 +125,14 @@ function Register-LoomActionLoomFilter {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
+        # a copy of the metadata, so this loop's item doesn't replace an outer loop's
+        $Loom.Metadata = $Loom.Metadata.Clone()
+
         foreach ($value in $Loom.Value) {
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
-            $result = Invoke-LoomArgument -Loom $Loom -Index 0
+            $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
             if (($result -is [bool]) -and $result) {
                 $results.Add($value)
             }

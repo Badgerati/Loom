@@ -36,6 +36,8 @@
         'Register-LoomNamespace',
         'New-LoomArgumentType',
         'Invoke-LoomArgument',
+        'Get-LoomVariable',
+        'Set-LoomVariable',
         'Invoke-LoomAst',
         'ConvertTo-LoomString',
         'Approve-LoomNamespace',
