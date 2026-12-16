@@ -7,6 +7,7 @@ Renders other template files. Alias: `tpl`. See [Includes](../Includes.md) for t
 | Action | Does |
 |---|---|
 | `template:include(path)` | Renders the template at `path`, and outputs its text |
+| `template:include(path, values)` | The same, with a dictionary of variables for the included template only, such as `<user: each:value>` |
 
 ## Example
 

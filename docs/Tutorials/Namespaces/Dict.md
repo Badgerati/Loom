@@ -8,6 +8,24 @@ The examples use:
 $variables = @{ user = @{ name = 'John'; email = 'john@example.com'; age = 42 } }
 ```
 
+## Creating
+
+Pass hashtables in with `-Variables`, or write a [dictionary literal](../Template-Syntax.md#dictionaries):
+
+```powershell
+'{{ <"first name": "John", age: 42> | dict:get("first name") }}' | Invoke-Loom
+# John
+```
+
+## Output
+
+Dictionaries are output as compact JSON. Use `[ordered]@{}` to keep the keys' order, as `@{}` doesn't:
+
+```powershell
+'{{ var:user }}' | Invoke-Loom -Variables @{ user = [ordered]@{ name = 'John'; age = 42 } }
+# {"name":"John","age":42}
+```
+
 ## Actions
 
 | Action | Description | Example | Result |

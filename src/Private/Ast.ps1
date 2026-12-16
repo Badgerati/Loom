@@ -50,17 +50,17 @@ function Split-LoomExpression {
     }
 
     # split on the separator - such as "|" for pipelines, "," for arguments, or ";" for statements - but only at the
-    # top level: never inside a string, or inside brackets - "()" for arguments or "[]" for arrays
+    # top level: never inside a string, or inside brackets - "()" for arguments, "[]" for arrays, or "<>" for
+    # dictionaries
     $parts = [System.Collections.Generic.List[string]]::new()
     $current = [System.Text.StringBuilder]::new()
 
     $depth = 0
     $quote = $null
-    $isEscaped = $false
 
     foreach ($char in $Expression.ToCharArray()) {
         # are we starting or ending a string?
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -70,11 +70,11 @@ function Split-LoomExpression {
         }
 
         # outside of strings, track brackets and split on the separator at the top level
-        if (!$isEscaped -and ($null -eq $quote)) {
-            if (($char -eq '(') -or ($char -eq '[')) {
+        if ($null -eq $quote) {
+            if (($char -eq '(') -or ($char -eq '[') -or ($char -eq '<')) {
                 $depth++
             }
-            elseif (($char -eq ')') -or ($char -eq ']')) {
+            elseif (($char -eq ')') -or ($char -eq ']') -or ($char -eq '>')) {
                 $depth--
             }
             elseif (($char -eq $Separator) -and ($depth -eq 0)) {
@@ -85,7 +85,6 @@ function Split-LoomExpression {
         }
 
         $null = $current.Append($char)
-        $isEscaped = ($char -eq '\')
     }
 
     # add the final part, unless it's empty - so a trailing separator is ignored
@@ -104,8 +103,8 @@ function Test-LoomQuoted {
         $Expression
     )
 
-    # is the whole expression one string - so "a" and 'a "b"' are, but "a" "b" isn't - with the same escaping as
-    # Split-LoomExpression, so \" doesn't end a string
+    # is the whole expression one string - so "a", 'a "b"' and "say ""hi""" are, but "a" "b" isn't. a doubled quote
+    # is a quote inside the string, and backslashes are just characters
     if ($Expression.Length -lt 2) {
         return $false
     }
@@ -115,19 +114,34 @@ function Test-LoomQuoted {
         return $false
     }
 
-    $isEscaped = $false
     for ($i = 1; $i -lt $Expression.Length; $i++) {
-        $char = $Expression[$i]
-
-        # the first unescaped closing quote has to be the last character
-        if (!$isEscaped -and ($char -eq $quote)) {
-            return ($i -eq $Expression.Length - 1)
+        if ($Expression[$i] -ne $quote) {
+            continue
         }
 
-        $isEscaped = ($char -eq '\')
+        # a doubled quote is part of the string, so skip both
+        if (($i + 1 -lt $Expression.Length - 1) -and ($Expression[$i + 1] -eq $quote)) {
+            $i++
+            continue
+        }
+
+        # otherwise it closes the string, and has to be the last character
+        return ($i -eq $Expression.Length - 1)
     }
 
     return $false
+}
+
+function ConvertFrom-LoomQuoted {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Expression
+    )
+
+    # the text of a quoted string, from Test-LoomQuoted - without its quotes, and with each doubled quote made single
+    $quote = [string]$Expression[0]
+    return $Expression.Substring(1, $Expression.Length - 2).Replace($quote + $quote, $quote)
 }
 
 function Test-LoomUnclosedQuote {
@@ -139,10 +153,9 @@ function Test-LoomUnclosedQuote {
 
     # does the expression end inside a string - such as the apostrophe in "don't"
     $quote = $null
-    $isEscaped = $false
 
     foreach ($char in $Expression.ToCharArray()) {
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -150,8 +163,6 @@ function Test-LoomUnclosedQuote {
                 $quote = $null
             }
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     return ($null -ne $quote)
@@ -179,12 +190,11 @@ function Test-LoomEnclosed {
 
     $depth = 0
     $quote = $null
-    $isEscaped = $false
 
     for ($i = 0; $i -lt $Expression.Length; $i++) {
         $char = $Expression[$i]
 
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -205,9 +215,36 @@ function Test-LoomEnclosed {
                 }
             }
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     return ($depth -eq 0)
+}
+
+function Find-LoomDictionaryKeyEnd {
+    param(
+        [Parameter()]
+        [string]
+        $Entry
+    )
+
+    # the first ":" outside a string - the end of a dictionary entry's key, as a quoted key can hold a ":"
+    $quote = $null
+
+    for ($i = 0; $i -lt $Entry.Length; $i++) {
+        $char = $Entry[$i]
+
+        if (($char -eq "'") -or ($char -eq '"')) {
+            if ($null -eq $quote) {
+                $quote = $char
+            }
+            elseif ($char -eq $quote) {
+                $quote = $null
+            }
+        }
+        elseif (($char -eq ':') -and ($null -eq $quote)) {
+            return $i
+        }
+    }
+
+    return -1
 }

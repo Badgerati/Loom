@@ -204,7 +204,12 @@ function Invoke-LoomInclude {
 
         [Parameter()]
         [string]
-        $Path
+        $Path,
+
+        # variables for the included template only - they hide any of the same name, rather than changing them
+        [Parameter()]
+        [System.Collections.IDictionary]
+        $Variables
     )
 
     $state = Get-LoomIncludeState -Context $Context
@@ -231,8 +236,8 @@ function Invoke-LoomInclude {
         $state.Cache[$fullPath] = Get-LoomTemplateToken -Template $template -TrimMode $Context.Defaults.TrimMode -AsScript:$asScript
     }
 
-    # render it in a new variable scope, with relative includes from its own folder, and no loop values (rendering
-    # starts with new metadata)
+    # render it in a new variable scope, holding any variables passed to it, with relative includes from its own
+    # folder, and no loop values (rendering starts with new metadata)
     $directory = $state.Directory
     $state.Stack.Add($fullPath)
     $state.Level++
@@ -240,6 +245,13 @@ function Invoke-LoomInclude {
     Push-LoomScope -Context $Context
 
     try {
+        if ($null -ne $Variables) {
+            $scope = Get-LoomCurrentScope -Context $Context
+            foreach ($key in $Variables.Keys) {
+                $scope[[string]$key] = $Variables[$key]
+            }
+        }
+
         return Invoke-LoomTemplate -Tokens $state.Cache[$fullPath] -Context $Context
     }
     finally {

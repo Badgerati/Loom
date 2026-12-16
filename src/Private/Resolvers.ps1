@@ -20,7 +20,7 @@ function ConvertTo-LoomResolver {
 
     # quoted literal - ie: "foo" or 'bar' - but only when the whole subexpression is one string, so not "a" "b"
     if (Test-LoomQuoted -Expression $SubExpression) {
-        return New-LoomResolverLiteral -Value $SubExpression.Substring(1, $SubExpression.Length - 2)
+        return New-LoomResolverLiteral -Value (ConvertFrom-LoomQuoted -Expression $SubExpression)
     }
 
     # integer literal - ie: 123
@@ -55,6 +55,14 @@ function ConvertTo-LoomResolver {
         }
     }
 
+    # dictionary literal - ie: <name: "John", age: var:age> - each value is an expression of its own, like an argument
+    if (Test-LoomEnclosed -Expression $SubExpression -Open '<' -Close '>') {
+        return @{
+            Type  = 'Dictionary'
+            Items = @(Split-LoomResolverDictionary -Entries $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1))
+        }
+    }
+
     # check if an expression to be resolved
     if ($SubExpression -imatch '(?s)^((?<ns>\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
         $obj = @{
@@ -68,6 +76,11 @@ function ConvertTo-LoomResolver {
     }
 
     # anything else is an error - strings have to be quoted, so a typo is never output as text
+    # backslashes don't escape quotes - a quote is doubled instead
+    if ($SubExpression -match '\\[''"]') {
+        throw "Unrecognised expression: '$($SubExpression)'. Backslashes don't escape quotes in strings; double the quote instead, such as `"say `"`"hi`"`"`" or 'it''s'."
+    }
+
     if (Test-LoomUnclosedQuote -Expression $SubExpression) {
         throw "The expression has an unclosed string: '$($SubExpression)'"
     }
@@ -147,6 +160,88 @@ function Split-LoomResolverArgument {
     return $_args
 }
 
+function Split-LoomResolverDictionary {
+    param(
+        [Parameter()]
+        [string]
+        $Entries,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $MaxDepth,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Level
+    )
+
+    # fail before parsing any deeper than the maximum nesting depth
+    if ($Level -gt $MaxDepth) {
+        throw "The expression exceeds the maximum nesting depth of $($MaxDepth)."
+    }
+
+    # do nothing if no entries - "<>" is an empty dictionary
+    if ([string]::IsNullOrWhiteSpace($Entries)) {
+        return @()
+    }
+
+    # split on "," at the top level, then split each entry into its key and value - the value is its own pipeline
+    $items = @()
+    $keys = @{}
+
+    foreach ($entry in @(Split-LoomExpression -Expression $Entries -Separator ',')) {
+        $index = $items.Length + 1
+
+        # an empty entry, such as the gap in "a: 1,, b: 2", is an error
+        if ([string]::IsNullOrWhiteSpace($entry)) {
+            throw "Dictionary item $($index) is empty. Remove the extra comma."
+        }
+
+        $keyEnd = Find-LoomDictionaryKeyEnd -Entry $entry
+        $keyText = ''
+        if ($keyEnd -ge 0) {
+            $keyText = $entry.Substring(0, $keyEnd).Trim()
+        }
+
+        if ([string]::IsNullOrEmpty($keyText)) {
+            throw "Dictionary item $($index) has no key: '$($entry)'. Use key: value."
+        }
+
+        # keys are strings: bare keys are letters, digits, "_", "-" and ".", and anything else goes in quotes
+        if (Test-LoomQuoted -Expression $keyText) {
+            $key = ConvertFrom-LoomQuoted -Expression $keyText
+            if ($key.Length -eq 0) {
+                throw "Dictionary item $($index) has an empty key."
+            }
+        }
+        elseif ($keyText -match '^[A-Za-z0-9_.\-]+$') {
+            $key = $keyText
+        }
+        else {
+            throw "Dictionary item $($index) has an invalid key: '$($keyText)'. Keys without quotes can only have letters, digits, '_', '-' and '.'; put any other key in quotes."
+        }
+
+        # keys are case-insensitive, like PowerShell's hashtables, so "a" and "A" are the same key
+        if ($keys.ContainsKey($key)) {
+            throw "Dictionary item $($index) has a duplicate key: '$($key)'."
+        }
+
+        $keys[$key] = $true
+
+        $valueText = $entry.Substring($keyEnd + 1).Trim()
+        if ([string]::IsNullOrEmpty($valueText)) {
+            throw "Dictionary item $($index) ('$($key)') has no value. Use null for no value."
+        }
+
+        $items += @{
+            Key = $key
+            Ast = ConvertTo-LoomAst -Expression $valueText -MaxDepth $MaxDepth -Level $Level
+        }
+    }
+
+    return $items
+}
+
 function Invoke-LoomResolver {
     param(
         [Parameter(Mandatory = $true)]
@@ -192,6 +287,20 @@ function Invoke-LoomResolver {
 
         Assert-LoomArrayType -Items $items
         return , $items.ToArray()
+    }
+
+    # if it's a dictionary literal, evaluate each value in order - values can be null, unlike array items
+    if ($Resolver.Type -ieq 'Dictionary') {
+        if ($null -ne $Value) {
+            throw 'Cannot provide a value to a dictionary literal.'
+        }
+
+        $dictionary = [ordered]@{}
+        foreach ($item in $Resolver.Items) {
+            $dictionary[$item.Key] = (Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata)
+        }
+
+        return , $dictionary
     }
 
     # invoke resolver action

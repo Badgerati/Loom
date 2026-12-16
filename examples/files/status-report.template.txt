@@ -1,5 +1,5 @@
 {{ template:include("partials/header.txt") }}
 Services:
-{{ var:services | foreach(each:value | dict:get("name") | string:prepend("- ")) | join(string:newline) }}
+{{ var:services | foreach(template:include("partials/service.txt", <service: each:value>)) | join(string:newline) }}
 
 {{ template:include("partials/footer.txt") }}
