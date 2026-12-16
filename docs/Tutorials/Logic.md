@@ -75,6 +75,47 @@ Nest them for more than two choices:
 # fallback
 ```
 
+## Errors
+
+| Action | Description |
+|---|---|
+| `throw(message)` | Stops the template with `message` as an error |
+| `assert(message)` | Stops the template with `message` unless the piped value is `True`; outputs nothing otherwise |
+
+Put `throw` in a branch, such as with `ternary` or `default`, so it only runs when that branch is taken:
+
+```powershell
+'{{ var:env | eq("prod") | ternary("live", throw("env must be prod")) }}' | Invoke-Loom -Variables @{ env = 'dev' }
+# env must be prod
+
+'{{ var:apiKey | default(throw("apiKey is required")) }}' | Invoke-Loom
+# apiKey is required
+```
+
+`assert` checks a value up front, without outputting anything:
+
+```powershell
+'{{ var:port | is:int | assert("port must be a whole number") }}Port: {{ var:port }}' | Invoke-Loom -Variables @{ port = 80 }
+# Port: 80
+```
+
+Either one stops the whole template, including from an [included](Includes.md) template, and nothing is written to `-OutFile`. Their errors have the ID `LoomTemplateThrow`, so they can be told apart from Loom's own errors:
+
+```powershell
+try {
+    '{{ throw("stop") }}' | Invoke-Loom
+}
+catch {
+    if ($_.FullyQualifiedErrorId -eq 'LoomTemplateThrow') {
+        "Template error: $($_.Exception.Message)"
+    }
+    else {
+        throw
+    }
+}
+# Template error: stop
+```
+
 ## Debugging
 
 `debug` writes the value to the debug stream and passes it on unchanged:

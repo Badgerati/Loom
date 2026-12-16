@@ -1091,6 +1091,103 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Throw and assert' {
+        BeforeAll {
+            # the error record of a template's own error, from throw or assert
+            function Get-ThrowError([string]$Template, [hashtable]$Variables = @{}) {
+                try {
+                    Invoke-Loom -Template $Template -Variables $Variables | Out-Null
+                }
+                catch {
+                    return $_
+                }
+
+                throw 'The template did not throw.'
+            }
+        }
+
+        It 'throws the message, with the LoomTemplateThrow error ID' {
+            $err = Get-ThrowError '{{ throw("stop here") }}'
+            $err.Exception.Message | Should-BeString -CaseSensitive 'stop here'
+            $err.FullyQualifiedErrorId | Should-BeString -CaseSensitive 'LoomTemplateThrow'
+        }
+
+        It 'throws a piped message' {
+            (Get-ThrowError '{{ "piped" | throw }}').Exception.Message | Should-BeString -CaseSensitive 'piped'
+        }
+
+        It 'throws a default message for an empty one' {
+            (Get-ThrowError '{{ throw(" ") }}').Exception.Message | Should-BeString -CaseSensitive 'The template threw an error.'
+        }
+
+        It 'only throws when a lazy branch reaches it' {
+            $template = '{{ var:env | eq("prod") | ternary("live", throw("env must be prod")) }}'
+            Invoke-Loom -Template $template -Variables @{ env = 'prod' } | Should-BeString -CaseSensitive 'live'
+            (Get-ThrowError $template @{ env = 'dev' }).Exception.Message | Should-BeString -CaseSensitive 'env must be prod'
+        }
+
+        It 'throws for a missing value with default' {
+            $template = '{{ var:key | default(throw("key is required")) }}'
+            Invoke-Loom -Template $template -Variables @{ key = 'abc' } | Should-BeString -CaseSensitive 'abc'
+            (Get-ThrowError $template).FullyQualifiedErrorId | Should-BeString -CaseSensitive 'LoomTemplateThrow'
+        }
+
+        It 'keeps the error ID from inside a loop' {
+            (Get-ThrowError '{{ [1, 2] | foreach(each:value | eq(2) | ternary(throw("two"), each:value)) }}').FullyQualifiedErrorId | Should-BeString -CaseSensitive 'LoomTemplateThrow'
+        }
+
+        It 'keeps the error ID from an included template' {
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'include/throw.txt')).Replace('\', '/')
+            try {
+                Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath (Join-Path $fixtures 'include') -Variables @{ p = $path } | Out-Null
+                throw 'The template did not throw.'
+            }
+            catch {
+                $_.Exception.Message | Should-BeString -CaseSensitive 'from partial'
+                $_.FullyQualifiedErrorId | Should-BeString -CaseSensitive 'LoomTemplateThrow'
+            }
+        }
+
+        It "gives Loom's own errors a different error ID" {
+            (Get-ThrowError '{{ throw(1) }}').FullyQualifiedErrorId | Should-NotBe 'LoomTemplateThrow'
+        }
+
+        It 'throws for a message that is not a string' {
+            { Invoke-Loom -Template '{{ throw(1) }}' } | Should-Throw -ExceptionMessage "The 'loom:throw' action argument 1 must be ``[string``], but got ``[int``]."
+        }
+
+        It 'outputs nothing when an assert is true' {
+            Invoke-Loom -Template '[{{ var:port | is:int | assert("port must be a number") }}]' -Variables @{ port = 80 } | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'throws the message when an assert is <Name>' -ForEach @(
+            @{ Name = 'false'; Template = '{{ false | assert("failed") }}' }
+            @{ Name = 'null'; Template = '{{ var:missing | assert("failed") }}' }
+            @{ Name = 'false, without a pipe'; Template = '{{ assert(false, "failed") }}' }
+        ) {
+            $err = Get-ThrowError $Template
+            $err.Exception.Message | Should-BeString -CaseSensitive 'failed'
+            $err.FullyQualifiedErrorId | Should-BeString -CaseSensitive 'LoomTemplateThrow'
+        }
+
+        It 'throws a default message for an assert with an empty one' {
+            (Get-ThrowError '{{ false | assert("") }}').Exception.Message | Should-BeString -CaseSensitive 'The template threw an error.'
+        }
+
+        It 'throws for an assert of a value that is not a boolean' {
+            { Invoke-Loom -Template '{{ "yes" | assert("x") }}' } | Should-Throw -ExceptionMessage "The 'loom:assert' action value must be ``[bool``], but got ``[string``]."
+        }
+
+        It 'throws for an assert without a message' {
+            { Invoke-Loom -Template '{{ true | assert }}' } | Should-Throw -ExceptionMessage "The 'loom:assert' action requires exactly 1 argument, but got 0."
+        }
+
+        It 'can be denied with the access rules' {
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'loom' -Name 'throw' -PassThru
+            { Invoke-Loom -Template '{{ throw("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:throw' is not allowed."
+        }
+    }
+
     Context 'Errors' {
         It 'throws for an empty pipeline stage: <Template>' -ForEach @(
             @{ Template = '{{ "a" || upper }}'; Expression = '"a" || upper' }
@@ -1581,6 +1678,11 @@ Describe 'Invoke-Loom' {
             Should-Invoke -CommandName Out-File -ModuleName Loom -Times 1 -Exactly -ParameterFilter {
                 ($FilePath -eq $outFile) -and ($InputObject -ceq $expected)
             }
+        }
+
+        It "doesn't write the file when the template throws" {
+            { Invoke-Loom -Template 'a{{ throw("stop") }}b' -OutFile $outFile } | Should-Throw -ExceptionMessage 'stop'
+            Should-Invoke -CommandName Out-File -ModuleName Loom -Times 0 -Exactly
         }
 
         It 'does not write to the file when -OutFile is not supplied' {
