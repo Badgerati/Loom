@@ -86,13 +86,23 @@ These are set with parameters on [New-LoomContext](../Functions/New-LoomContext.
 
 Going over a limit throws an error.
 
+## Includes
+
+[template:include](Includes.md) only reads files from the template's own folder, when it's loaded with `-Path`, and the `-IncludePath` folders, along with their sub-folders. Links, `..` outside those folders, alternate data streams and device paths all throw. A template supplied as a string can't include anything without `-IncludePath`.
+
+To block includes completely:
+
+```powershell
+$context = New-LoomContext | Deny-LoomNamespace -Namespace 'template' -PassThru
+```
+
 ## Untrusted Templates
 
-A good starting point is to block environment variables, allow only the variables the template needs, and tighten the limits:
+A good starting point is to block environment variables and includes, allow only the variables the template needs, and tighten the limits:
 
 ```powershell
 $context = New-LoomContext -RegexTimeout 250 -MaxStringLength 10000 -MaxRangeSize 100 |
-    Deny-LoomNamespace -Namespace 'env' -PassThru |
+    Deny-LoomNamespace -Namespace 'env', 'template' -PassThru |
     Approve-LoomAction -Namespace 'var' -Name 'name', 'items' -PassThru
 
 'Hello, {{ var:name }}!' | Invoke-Loom -Context $context -Variables @{ name = 'John' }

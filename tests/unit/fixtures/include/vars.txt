@@ -1,0 +1,1 @@
+{{ "inner" | var("created"); "updated" | var("existing") }}[{{ var:created }}]

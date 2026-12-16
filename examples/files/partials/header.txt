@@ -1,0 +1,2 @@
+{{ var:title | upper }}
+{{ "=" | string:repeat(var:title | length) }}

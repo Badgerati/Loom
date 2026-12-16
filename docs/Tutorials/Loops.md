@@ -5,6 +5,8 @@
 - `each:value` is the current item.
 - `each:index` is its position, starting at 0.
 
+Each item gets its own [variable scope](Variables.md#scopes), and in nested loops `each:value` and `each:index` are the innermost loop's.
+
 The examples use:
 
 ```powershell

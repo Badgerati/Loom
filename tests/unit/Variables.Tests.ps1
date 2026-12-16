@@ -1,0 +1,106 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
+param()
+
+BeforeAll {
+    Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
+}
+
+AfterAll {
+    Remove-Module Loom -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Get-LoomVariable' {
+    It 'gets a context variable' {
+        $context = New-LoomContext -Variables @{ name = 'John' }
+        Get-LoomVariable -Context $context -Name 'name' | Should-BeString -CaseSensitive 'John'
+    }
+
+    It 'returns null for a missing variable' {
+        $context = New-LoomContext
+        Get-LoomVariable -Context $context -Name 'missing' | Should-BeNull
+    }
+
+    It 'keeps a single-item collection' {
+        $context = New-LoomContext -Variables @{ items = @('a') }
+        $value = Get-LoomVariable -Context $context -Name 'items'
+        , $value | Should-BeCollection -Expected @('a')
+    }
+
+    It 'gets the innermost scope first' {
+        $context = New-LoomContext -Variables @{ name = 'outer' }
+        $context.Scopes.Add(@{ name = 'inner' })
+        Get-LoomVariable -Context $context -Name 'name' | Should-BeString -CaseSensitive 'inner'
+    }
+
+    It 'gets a variable from an outer scope' {
+        $context = New-LoomContext -Variables @{ name = 'outer' }
+        $context.Scopes.Add(@{ other = 1 })
+        Get-LoomVariable -Context $context -Name 'name' | Should-BeString -CaseSensitive 'outer'
+    }
+
+    It 'is used by custom actions' {
+        $context = New-LoomContext -Variables @{ name = 'John' } | Register-LoomNamespace -Namespace 'greet'
+        Register-LoomAction -Context $context -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+            return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
+        } -NoPassThru
+
+        Invoke-Loom -Template '{{ greet:user }}' -Context $context | Should-BeString -CaseSensitive 'Hello, John!'
+    }
+
+    It 'sees variables created inside a loop' {
+        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
+        Register-LoomAction -Context $context -Namespace 'custom' -Name 'item' -Type Filter -ScriptBlock {
+            return Get-LoomVariable -Context $Loom.Context -Name 'item'
+        } -NoPassThru
+
+        Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("item", true) | custom:item) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'a,b'
+    }
+}
+
+Describe 'Set-LoomVariable' {
+    It 'creates a context variable when no scope is open' {
+        $context = New-LoomContext
+        Set-LoomVariable -Context $context -Name 'name' -Value 'John'
+        $context.Variables.name | Should-BeString -CaseSensitive 'John'
+    }
+
+    It 'sets a null value' {
+        $context = New-LoomContext -Variables @{ name = 'John' }
+        Set-LoomVariable -Context $context -Name 'name' -Value $null
+        $context.Variables.ContainsKey('name') | Should-BeTrue
+        $context.Variables.name | Should-BeNull
+    }
+
+    It 'creates a new variable in the innermost scope' {
+        $context = New-LoomContext
+        $context.Scopes.Add(@{})
+        Set-LoomVariable -Context $context -Name 'name' -Value 'John'
+        $context.Scopes[0].name | Should-BeString -CaseSensitive 'John'
+        $context.Variables.ContainsKey('name') | Should-BeFalse
+    }
+
+    It 'updates a variable in the scope that holds it' {
+        $context = New-LoomContext -Variables @{ count = 1 }
+        $context.Scopes.Add(@{})
+        Set-LoomVariable -Context $context -Name 'count' -Value 2
+        $context.Variables.count | Should-Be 2
+        $context.Scopes[0].ContainsKey('count') | Should-BeFalse
+    }
+
+    It 'is used by custom actions' {
+        $context = New-LoomContext | Register-LoomNamespace -Namespace 'counter'
+        Register-LoomAction -Context $context -Namespace 'counter' -Name 'next' -Type Property -ScriptBlock {
+            $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
+            if ($null -eq $count) { $count = 0 }
+
+            Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
+            return ($count + 1)
+        } -NoPassThru
+
+        Invoke-Loom -Template '{{ counter:next }},{{ counter:next }},{{ var:count }}' -Context $context | Should-BeString -CaseSensitive '1,2,2'
+    }
+
+    It 'throws for an empty name' {
+        { Set-LoomVariable -Context (New-LoomContext) -Name '' -Value 1 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+}

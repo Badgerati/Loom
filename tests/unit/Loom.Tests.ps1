@@ -163,7 +163,16 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when the -Path file does not exist' {
-            { Invoke-Loom -Path (Join-Path $fixtures 'missing.txt') } | Should-Throw -ExceptionMessage '*missing.txt*'
+            { Invoke-Loom -Path (Join-Path $fixtures 'missing.txt') } | Should-Throw -ExceptionMessage "The template file '*missing.txt' doesn't exist."
+        }
+
+        It 'reads the -Path file as UTF-8' {
+            $expected = "caf$([char]0xE9)"
+            Invoke-Loom -Path (Join-Path $fixtures 'include/utf8.txt') | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'reads a -Path file with a UTF-8 byte order mark' {
+            Invoke-Loom -Path (Join-Path $fixtures 'bom.txt') -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hello, John!'
         }
     }
 
@@ -313,6 +322,205 @@ Describe 'Invoke-Loom' {
 
         It 'outputs the value when setting a variable with passthru' {
             Invoke-Loom -Template '{{ "John" | var("name", true) }}' | Should-BeString -CaseSensitive 'John'
+        }
+    }
+
+    Context 'Scopes' {
+        It 'removes a variable created inside foreach once the loop ends' {
+            Invoke-Loom -Template '[{{ ["a", "b"] | foreach(each:value | var("last")); var:last }}]' | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'removes a variable created inside where once the loop ends' {
+            Invoke-Loom -Template '[{{ ["a", "b"] | where(each:value | var("last", true) | eq("a")) | var("kept"); var:last }}]' | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'gives each item a new scope' {
+            Invoke-Loom -Template '{{ ["a", "b"] | foreach(var:seen | default("none") | string:append(each:value | var("seen", true))) | join(",") }}' | Should-BeString -CaseSensitive 'nonea,noneb'
+        }
+
+        It 'updates a variable that exists outside the loop' {
+            Invoke-Loom -Template '{{ 0 | var("total"); [3, 8, 1] | foreach(var:total | int:add(each:value) | var("total")); var:total }}' | Should-BeString -CaseSensitive '12'
+        }
+
+        It 'updates a variable supplied with -Variables' {
+            Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("last")); var:last }}' -Variables @{ last = '' } | Should-BeString -CaseSensitive 'b'
+        }
+
+        It 'reads outer variables inside a loop' {
+            Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | string:append(var:suffix)) | join(",") }}' -Variables @{ suffix = '!' } | Should-BeString -CaseSensitive 'a!,b!'
+        }
+
+        It 'keeps the outer item in nested loops' {
+            Invoke-Loom -Template '{{ var:a | foreach(var:b | foreach(each:value) | join("") | string:append(each:value)) | join(",") }}' -Variables @{ a = @('x', 'y'); b = @('1', '2') } | Should-BeString -CaseSensitive '12x,12y'
+        }
+
+        It 'keeps the outer index in nested loops' {
+            Invoke-Loom -Template '{{ ["x", "y"] | foreach(["1", "2"] | foreach(each:index) | length | int:add(each:index)) | join(",") }}' | Should-BeString -CaseSensitive '2,3'
+        }
+
+        It 'closes the scope when the loop throws' {
+            $context = New-LoomContext
+            { Invoke-Loom -Template '{{ [1] | foreach(each:value | var("x") | int:add(1)) }}' -Context $context } | Should-Throw
+            Invoke-Loom -Template '[{{ var:x }}]' -Context $context | Should-BeString -CaseSensitive '[]'
+            $context.Scopes.Count | Should-Be 0
+        }
+
+        It "doesn't keep loop variables in a supplied context" {
+            $context = New-LoomContext
+            Invoke-Loom -Template '{{ [1] | foreach(each:value | var("x")) }}' -Context $context | Out-Null
+            $context.Variables.ContainsKey('x') | Should-BeFalse
+        }
+    }
+
+    Context 'Includes' {
+        BeforeAll {
+            $include = Join-Path $fixtures 'include'
+            $shared = Join-Path $fixtures 'shared'
+
+            # an absolute path, with forward slashes so it works on every platform
+            function Get-IncludeFixture($name) {
+                return [System.IO.Path]::GetFullPath((Join-Path $include $name)).Replace('\', '/')
+            }
+        }
+
+        It 'includes templates from the template folder and its sub-folders' {
+            Invoke-Loom -Path (Join-Path $include 'page.txt') -Variables @{ title = 'Hi' } | Should-BeString -CaseSensitive 'Header: Hi|Body|Footer'
+        }
+
+        It 'includes through the tpl alias' {
+            Invoke-Loom -Path (Join-Path $include 'page.txt') -Variables @{ title = '' } | Should-BeString -CaseSensitive 'Header: |Body|Footer'
+        }
+
+        It 'includes a path that is piped in, or built from a variable' {
+            Invoke-Loom -Path (Join-Path $include 'dynamic.txt') -Variables @{ name = 'partials/footer' } | Should-BeString -CaseSensitive 'Footer'
+        }
+
+        It 'returns text that can be piped on' {
+            Invoke-Loom -Path (Join-Path $include 'upper.txt') | Should-BeString -CaseSensitive 'FOOTER'
+        }
+
+        It 'includes relative to the including template' {
+            Invoke-Loom -Path (Join-Path $include 'nested.txt') | Should-BeString -CaseSensitive 'Inner+Sibling'
+        }
+
+        It 'allows .. that stays inside the template folder' {
+            Invoke-Loom -Path (Join-Path $include 'partials/back.txt') | Should-BeString -CaseSensitive 'Footer'
+        }
+
+        It 'renders a .loom template as a script' {
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'script.loom'); name = 'x' } | Should-BeString -CaseSensitive 'Script: X'
+        }
+
+        It 'applies the trim mode to included templates' {
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'trim.txt') } -TrimMode Space | Should-BeString -CaseSensitive 'A B C'
+        }
+
+        It 'includes an empty template' {
+            Invoke-Loom -Template '[{{ template:include(var:p) }}]' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'empty.txt') } | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'reads included templates as UTF-8' {
+            $expected = "caf$([char]0xE9)"
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'utf8.txt') } | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'includes a template more than once, such as in a loop' {
+            Invoke-Loom -Template '{{ int:range(3) | foreach(template:include(var:p)) | join(",") }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'partials/footer.txt') } | Should-BeString -CaseSensitive 'Footer,Footer,Footer'
+        }
+
+        It 'includes from -IncludePath, where templates include their own siblings' {
+            $path = [System.IO.Path]::GetFullPath((Join-Path $shared 'uses-own.txt')).Replace('\', '/')
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $shared -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T!'
+        }
+
+        It 'includes from -IncludePath, as well as the template folder' {
+            $path = [System.IO.Path]::GetFullPath((Join-Path $shared 'footer.txt')).Replace('\', '/')
+            Invoke-Loom -Path (Join-Path $include 'dynamic.txt') -IncludePath $shared -Variables @{ name = $path.Substring(0, $path.Length - 4); title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
+        }
+
+        It 'shares variables with the included template' {
+            Invoke-Loom -Template '{{ template:include(var:p) }}|{{ var:existing }}|{{ var:created }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|updated|'
+        }
+
+        It "doesn't give the included template the loop's values" {
+            Invoke-Loom -Template '{{ ["a", "b"] | foreach(template:include(var:p)) | join(",") }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'each.txt') } | Should-BeString -CaseSensitive '[|0],[|0]'
+        }
+
+        It 'throws for a template outside the template folder' {
+            { Invoke-Loom -Path (Join-Path $include 'escape.txt') } | Should-Throw -ExceptionMessage "*plain.txt' can't be included: it's outside the include folders."
+        }
+
+        It 'throws for a folder that only starts with the same name' {
+            { Invoke-Loom -Path (Join-Path $include 'prefix.txt') } | Should-Throw -ExceptionMessage "*x.txt' can't be included: it's outside the include folders."
+        }
+
+        It 'throws for an absolute path outside the include folders' {
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'plain.txt')).Replace('\', '/')
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = $path } } | Should-Throw -ExceptionMessage "*can't be included: it's outside the include folders."
+        }
+
+        It 'throws for a template supplied as a string, without -IncludePath' {
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -Variables @{ p = (Get-IncludeFixture 'empty.txt') } } | Should-Throw -ExceptionMessage "*can't be included: there are no include folders. Use Invoke-Loom -Path, or -IncludePath."
+        }
+
+        It 'throws for a relative path in a template supplied as a string' {
+            { Invoke-Loom -Template '{{ template:include("empty.txt") }}' -IncludePath $include } | Should-Throw -ExceptionMessage "The include path 'empty.txt' is relative, but the template wasn't loaded from a file.*"
+        }
+
+        It 'throws for a missing template' {
+            { Invoke-Loom -Path (Join-Path $include 'missing.txt') } | Should-Throw -ExceptionMessage "*nope.txt' can't be included: it doesn't exist."
+        }
+
+        It 'throws for a folder' {
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'partials') } } | Should-Throw -ExceptionMessage "*can't be included: it doesn't exist."
+        }
+
+        It 'throws for an include loop' {
+            { Invoke-Loom -Path (Join-Path $include 'loop/a.txt') } | Should-Throw -ExceptionMessage "*a.txt' can't be included, as it would loop: *a.txt -> *b.txt -> *a.txt"
+        }
+
+        It 'throws for a template that includes itself' {
+            { Invoke-Loom -Path (Join-Path $include 'loop/self.txt') } | Should-Throw -ExceptionMessage "*self.txt' can't be included, as it would loop: *self.txt -> *self.txt"
+        }
+
+        It 'counts each include as a level of -Depth' {
+            Invoke-Loom -Path (Join-Path $include 'depth/one.txt') -Depth 2 | Should-BeString -CaseSensitive '123'
+            { Invoke-Loom -Path (Join-Path $include 'depth/one.txt') -Depth 1 } | Should-Throw -ExceptionMessage "*three.txt' can't be included: includes are nested deeper than the maximum depth of 1."
+        }
+
+        It 'throws for <Name>' -ForEach @(
+            @{ Name = 'an alternate data stream'; Path = 'C:/x/a.txt:secret' }
+            @{ Name = 'a drive-relative path'; Path = 'C:a.txt' }
+            @{ Name = 'a provider path'; Path = 'HKLM:/x' }
+        ) {
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = $Path } } | Should-Throw -ExceptionMessage "The include path '$($Path)' isn't allowed: it can only have a ':' after a drive letter, such as 'C:\'."
+        }
+
+        It 'throws for a device path <Path>' -ForEach @(
+            @{ Path = '\\?\C:\x.txt' }
+            @{ Path = '\\.\C:\x.txt' }
+            @{ Path = '//./C:/x.txt' }
+        ) {
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = $Path } } | Should-Throw -ExceptionMessage "The include path '$($Path.Replace('?', '`?'))' isn't allowed: device paths can't be included."
+        }
+
+        It 'throws for an empty path' {
+            { Invoke-Loom -Template '{{ template:include("") }}' -IncludePath $include } | Should-Throw -ExceptionMessage "The 'template:include' action needs a path."
+        }
+
+        It 'throws for a path that is not a string' {
+            { Invoke-Loom -Template '{{ template:include(1) }}' -IncludePath $include } | Should-Throw -ExceptionMessage "The 'template:include' action argument 1 must be ``[string``], but got ``[int``]."
+        }
+
+        It 'can be denied with the access rules' {
+            $context = New-LoomContext | Deny-LoomNamespace -Namespace 'template' -PassThru
+            { Invoke-Loom -Path (Join-Path $include 'page.txt') -Context $context } | Should-Throw -ExceptionMessage "Access to 'template:include' is not allowed."
+        }
+
+        It 'resets the include state after an error' {
+            $context = New-LoomContext
+            { Invoke-Loom -Path (Join-Path $include 'missing.txt') -Context $context } | Should-Throw
+            Invoke-Loom -Path (Join-Path $include 'nested.txt') -Context $context | Should-BeString -CaseSensitive 'Inner+Sibling'
         }
     }
 
@@ -1153,6 +1361,27 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive 'a1'
         }
 
+        It 'uses the include folders of a supplied context' {
+            $context = New-LoomContext -IncludePath (Join-Path $fixtures 'shared')
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -Context $context -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
+        }
+
+        It 'uses -IncludePath over the include folders of a supplied context, without changing the context' {
+            $context = New-LoomContext -IncludePath (Join-Path $fixtures 'include')
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -Context $context -IncludePath (Join-Path $fixtures 'shared') -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
+            $context.Defaults.IncludePath | Should-BeString -CaseSensitive ([System.IO.Path]::GetFullPath((Join-Path $fixtures 'include')))
+        }
+
+        It 'has no include folders for a supplied context without them' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('IncludePath')
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -Context $context -Variables @{ p = $path } } | Should-Throw -ExceptionMessage "*there are no include folders*"
+            Invoke-Loom -Path (Join-Path $fixtures 'include/nested.txt') -Context $context | Should-BeString -CaseSensitive 'Inner+Sibling'
+        }
+
         It 'uses a depth of 10 for a supplied context without one' {
             $context = New-LoomContext
             $context.Defaults.Remove('Depth')
@@ -1220,6 +1449,7 @@ Describe 'New-LoomContext' {
         $context.Defaults.MaxStringLength | Should-Be 500000
         $context.Defaults.MaxRangeSize | Should-Be 5000
         $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'All'
+        $context.Defaults.IncludePath.Length | Should-Be 0
     }
 
     It 'stores the supplied variables' {
@@ -1263,6 +1493,21 @@ Describe 'New-LoomContext' {
 
     It 'sets the trim mode' {
         (New-LoomContext -TrimMode Line).Defaults.TrimMode | Should-BeString -CaseSensitive 'Line'
+    }
+
+    It 'sets the include folders as full paths' {
+        Push-Location $fixtures
+        try {
+            $context = New-LoomContext -IncludePath './include', (Join-Path $fixtures 'shared')
+        }
+        finally {
+            Pop-Location
+        }
+
+        Should-BeCollection -Actual $context.Defaults.IncludePath -Expected @(
+            [System.IO.Path]::GetFullPath((Join-Path $fixtures 'include'))
+            [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared'))
+        )
     }
 
     It 'throws for an unknown trim mode' {

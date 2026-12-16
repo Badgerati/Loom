@@ -9,7 +9,7 @@ Expands a Loom template.
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [-AsScript]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
  [<CommonParameters>]
 ```
 
@@ -17,7 +17,7 @@ Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] 
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [-AsScript]
+ [-MaxRangeSize <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
  [<CommonParameters>]
 ```
 
@@ -60,6 +60,11 @@ Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './ou
 Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 ```
 
+### EXAMPLE 6
+```powershell
+Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
+```
+
 ## PARAMETERS
 
 ### -Template
@@ -82,6 +87,7 @@ Accept wildcard characters: False
 The path to a file containing the template to expand.
 A file ending in ".loom" is treated as a script, unless
 AsScript is set to $false.
+The file is read as UTF-8, unless it starts with a byte order mark for another encoding.
 
 ```yaml
 Type: String
@@ -269,6 +275,28 @@ Aliases:
 Required: False
 Position: Named
 Default value: All
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -IncludePath
+Extra folders that "template:include" can include templates from, along with their sub-folders.
+Relative folders are
+from the current location.
+A template loaded with Path can always include templates from its own folder and its
+sub-folders; a template supplied as a string can only include from these folders, using absolute paths.
+When a
+Context is supplied, the context's folders are used unless this parameter is supplied, in which case it applies to
+this call only; the context itself is not changed.
+
+```yaml
+Type: String[]
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

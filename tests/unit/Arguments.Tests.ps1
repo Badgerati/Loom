@@ -115,6 +115,23 @@ Describe 'Invoke-LoomArgument' {
         Invoke-Loom -Template '{{ "x" | custom:thing(["a"]) | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
     }
 
+    It 'evaluates in a new scope with -NewScope' {
+        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
+            Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
+        } -NoPassThru
+
+        Invoke-Loom -Template '[{{ "x" | custom:thing("a" | var("y")); var:y }}]' -Context $context | Should-BeString -CaseSensitive '[]'
+        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); var:y }}' -Context $context -Variables @{ y = 'old' } | Should-BeString -CaseSensitive 'a'
+    }
+
+    It 'evaluates in the current scope without -NewScope' {
+        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
+            Invoke-LoomArgument -Loom $Loom -Index 0
+        } -NoPassThru
+
+        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); var:y }}' -Context $context | Should-BeString -CaseSensitive 'a'
+    }
+
     It 'throws for a negative index' {
         { Invoke-LoomArgument -Loom @{ Arguments = @() } -Index -1 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }

@@ -8,7 +8,7 @@ Creates a new Loom context.
 ```powershell
 New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
  [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-TrimMode] <String>]
- [<CommonParameters>]
+ [[-IncludePath] <String[]>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -149,6 +149,25 @@ Aliases:
 Required: False
 Position: 7
 Default value: All
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -IncludePath
+Extra folders that "template:include" can include templates from, along with their sub-folders.
+Relative folders are
+from the current location.
+A template loaded with Invoke-Loom's Path can always include templates from its own folder
+and its sub-folders; a template supplied as a string can only include from these folders, using absolute paths.
+
+```yaml
+Type: String[]
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 8
+Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

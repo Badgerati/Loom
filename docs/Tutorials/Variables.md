@@ -58,6 +58,24 @@ Environment variables are always strings; use [as:int](Namespaces/As.md) and fri
 # Hello, John!
 ```
 
+## Scopes
+
+Each item of a loop, such as `foreach` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
+
+```powershell
+'{{ var:tags | foreach(each:value | upper | var("tag", true)) | join(", ") }} [{{ var:tag }}]' |
+    Invoke-Loom -Variables @{ tags = @('web', 'api') }
+# WEB, API []
+```
+
+A variable that already exists outside the loop is updated instead, so totals and counters work:
+
+```powershell
+'{{ 0 | var("total"); var:nums | foreach(var:total | int:add(each:value) | var("total")); var:total }}' |
+    Invoke-Loom -Variables @{ nums = @(3, 8, 1) }
+# 12
+```
+
 ## Sharing Variables
 
 To share variables between templates, create a context with [New-LoomContext](../Functions/New-LoomContext.md) and pass it to each call. Variables set by one template are available to the next:

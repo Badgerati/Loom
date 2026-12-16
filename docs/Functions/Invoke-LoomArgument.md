@@ -6,7 +6,7 @@ Evaluates a lazy argument inside a Loom action.
 ## SYNTAX
 
 ```powershell
-Invoke-LoomArgument [-Loom] <Hashtable> [-Index] <Int32>
+Invoke-LoomArgument [-Loom] <Hashtable> [-Index] <Int32> [-NewScope]
  [<CommonParameters>]
 ```
 
@@ -63,6 +63,25 @@ Aliases:
 Required: True
 Position: 2
 Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -NewScope
+When supplied, the argument is evaluated in a new variable scope, like each item of "foreach".
+Variables it creates
+are removed once it's evaluated, while variables that already exist are still updated.
+Use this when evaluating an
+argument once per item.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

@@ -271,6 +271,7 @@ function Register-LoomActionInbuilt {
     Register-LoomActionEach -Context $Context
     Register-LoomActionVar -Context $Context
     Register-LoomActionEnv -Context $Context
+    Register-LoomActionTemplate -Context $Context
 
     Register-LoomActionString -Context $Context
     Register-LoomActionInt -Context $Context
