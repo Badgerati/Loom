@@ -283,3 +283,21 @@ function Register-LoomActionInbuilt {
     Register-LoomActionAs -Context $Context
     Register-LoomActionIs -Context $Context
 }
+
+function Invoke-LoomThrow {
+    param(
+        [Parameter()]
+        [string]
+        $Message
+    )
+
+    # a template's own error, from "throw" or "assert" - with its own error ID, so callers can tell it apart from
+    # Loom's errors, such as a syntax or type error
+    if ([string]::IsNullOrWhiteSpace($Message)) {
+        $Message = 'The template threw an error.'
+    }
+
+    $exception = [System.Exception]::new($Message)
+    $record = [System.Management.Automation.ErrorRecord]::new($exception, 'LoomTemplateThrow', [System.Management.Automation.ErrorCategory]::OperationStopped, $null)
+    throw $record
+}

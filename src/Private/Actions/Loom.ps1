@@ -13,6 +13,23 @@ function Register-LoomActionLoom {
 
     Register-LoomNamespace @params -Alias 'l'
     Register-LoomActionLoomFilter -Parameters $params
+    Register-LoomActionLoomFunction -Parameters $params
+}
+
+function Register-LoomActionLoomFunction {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Parameters
+    )
+
+    $Parameters.Type = 'Function'
+
+    # ends the template with the message as an error - use it in a lazy argument, such as ternary's, so it only runs
+    # when that branch is taken
+    Register-LoomAction @Parameters -Name 'throw' -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+        Invoke-LoomThrow -Message $Loom.Arguments[0]
+    }
 }
 
 function Register-LoomActionLoomFilter {
@@ -175,6 +192,15 @@ function Register-LoomActionLoomFilter {
 
         # otherwise, they're all false
         return $false
+    }
+
+    # ends the template with the message as an error, unless the value is true - and outputs nothing when it is
+    Register-LoomAction @Parameters -Name 'assert' -ValueType (New-LoomArgumentType -Type ([bool]) -AllowNull) -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+        if ($Loom.Value -ne $true) {
+            Invoke-LoomThrow -Message $Loom.Arguments[0]
+        }
+
+        return $null
     }
 
     Register-LoomAction @Parameters -Name 'not' -ScriptBlock {
