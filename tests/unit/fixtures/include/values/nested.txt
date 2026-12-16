@@ -1,0 +1,1 @@
+{{ template:include("row.txt", <item: var:item | upper, index: var:index>) }}

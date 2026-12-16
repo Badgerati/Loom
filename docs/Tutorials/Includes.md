@@ -92,7 +92,34 @@ Invoke-Loom -Path ./templates/page.txt -Variables @{ name = 'John' }
 # Hello, John! (no word)
 ```
 
-Loop values, `each:value` and `each:index`, aren't passed to an included template.
+Loop values, `each:value` and `each:index`, aren't passed to an included template; [pass them as values](#passing-values) instead.
+
+## Passing Values
+
+A [dictionary](Template-Syntax.md#dictionaries) as the second argument sets variables in the included template only, such as the current item of a loop:
+
+```powershell
+# templates/user.txt: {{ var:user | dict:get("name") }} <{{ var:user | dict:get("email") }}>
+# templates/users.txt: {{ var:users | foreach(template:include("user.txt", <user: each:value>)) | join(", ") }}
+$users = @(
+    @{ name = 'John'; email = 'john@example.com' }
+    @{ name = 'Ann'; email = 'ann@example.com' }
+)
+
+Invoke-Loom -Path ./templates/users.txt -Variables @{ users = $users }
+# John <john@example.com>, Ann <ann@example.com>
+```
+
+A passed value hides a variable of the same name for the included template only, and is gone afterwards:
+
+```powershell
+# templates/badge.txt: [{{ var:label }}]
+# templates/page.txt: {{ template:include("badge.txt", <label: "new">) }} {{ var:label }}
+Invoke-Loom -Path ./templates/page.txt -Variables @{ label = 'parent' }
+# [new] parent
+```
+
+The values can also come from a variable holding a hashtable, such as `template:include("user.txt", var:values)`.
 
 ## Errors
 

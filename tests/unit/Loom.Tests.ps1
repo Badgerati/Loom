@@ -176,6 +176,103 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Dictionary literals' {
+        It 'creates a dictionary, output as compact JSON' {
+            Invoke-Loom -Template '{{ <name: "John", age: 42> }}' | Should-BeString -CaseSensitive '{"name":"John","age":42}'
+        }
+
+        It 'creates an empty dictionary' {
+            Invoke-Loom -Template '{{ <> | is:dict }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ <> }}' | Should-BeString -CaseSensitive '{}'
+        }
+
+        It 'keeps the order of its keys' {
+            Invoke-Loom -Template '{{ <z: 1, a: 2, m: 3> }}' | Should-BeString -CaseSensitive '{"z":1,"a":2,"m":3}'
+        }
+
+        It 'allows expressions and pipelines as values' {
+            Invoke-Loom -Template '{{ <name: var:name | upper, count: var:items | length> }}' -Variables @{ name = 'john'; items = @(1, 2) } | Should-BeString -CaseSensitive '{"name":"JOHN","count":2}'
+        }
+
+        It 'allows separators and brackets inside values' {
+            Invoke-Loom -Template '{{ <a: "x" | string:append(",|;:<>")> }}' | Should-BeString -CaseSensitive '{"a":"x,|;:<>"}'
+        }
+
+        It 'allows values of each type, including null' {
+            Invoke-Loom -Template '{{ <s: "a", i: 1, d: 1.5, b: true, n: null, list: [1, 2], dict: <x: "y">> }}' | Should-BeString -CaseSensitive '{"s":"a","i":1,"d":1.5,"b":true,"n":null,"list":[1,2],"dict":{"x":"y"}}'
+        }
+
+        It 'keeps a single-item array as a value' {
+            Invoke-Loom -Template '{{ <list: ["a"]> | dict:get("list") | is:array }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'works with the dict actions, with case-insensitive keys' {
+            Invoke-Loom -Template '{{ <name: "John"> | dict:get("NAME") }}' | Should-BeString -CaseSensitive 'John'
+            Invoke-Loom -Template '{{ <name: "John"> | contains("name") }}' | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ <a: 1, b: 2> | length }}' | Should-BeString -CaseSensitive '2'
+        }
+
+        It 'can be an array item, and set as a variable' {
+            Invoke-Loom -Template '{{ [<a: 1>, <a: 2>] | foreach(each:value | dict:get("a")) | join(",") }}' | Should-BeString -CaseSensitive '1,2'
+            Invoke-Loom -Template '{{ <a: 1> | var("d"); var:d | dict:get("a") }}' | Should-BeString -CaseSensitive '1'
+        }
+
+        It 'can be an argument' {
+            Invoke-Loom -Template '{{ eq(<a: 1>, null) }}' | Should-BeString -CaseSensitive 'False'
+        }
+
+        It 'outputs each dictionary of an array on its own line' {
+            $expected = @('{"a":1}', '{"b":2}') -join [System.Environment]::NewLine
+            Invoke-Loom -Template '{{ [<a: 1>, <b: 2>] }}' | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'allows bare keys with <Name>' -ForEach @(
+            @{ Name = 'letters and digits'; Key = 'abc123' }
+            @{ Name = 'a leading digit'; Key = '9lives' }
+            @{ Name = 'an underscore'; Key = '_private' }
+            @{ Name = 'a dash'; Key = 'last-name' }
+            @{ Name = 'a dot'; Key = 'first.name' }
+        ) {
+            Invoke-Loom -Template "{{ <$($Key): 1> }}" | Should-BeString -CaseSensitive "{`"$($Key)`":1}"
+        }
+
+        It 'allows any key in quotes' {
+            Invoke-Loom -Template '{{ <"first name": 1, ''a:b'': 2> }}' | Should-BeString -CaseSensitive '{"first name":1,"a:b":2}'
+        }
+
+        It 'ignores a trailing comma' {
+            Invoke-Loom -Template '{{ <a: 1,> }}' | Should-BeString -CaseSensitive '{"a":1}'
+        }
+
+        It 'is ignored inside strings' {
+            Invoke-Loom -Template '{{ "<a: 1>" }}' | Should-BeString -CaseSensitive '<a: 1>'
+        }
+
+        It 'throws for <Name>' -ForEach @(
+            @{ Name = 'an entry without a key'; Template = '{{ <a 1> }}'; Message = "Dictionary item 1 has no key: 'a 1'. Use key: value." }
+            @{ Name = 'an empty key'; Template = '{{ <: 1> }}'; Message = "Dictionary item 1 has no key: ': 1'. Use key: value." }
+            @{ Name = 'an empty quoted key'; Template = '{{ <"": 1> }}'; Message = 'Dictionary item 1 has an empty key.' }
+            @{ Name = 'an entry without a value'; Template = '{{ <a: > }}'; Message = "Dictionary item 1 ('a') has no value. Use null for no value." }
+            @{ Name = 'an empty entry'; Template = '{{ <a: 1,, b: 2> }}'; Message = 'Dictionary item 2 is empty. Remove the extra comma.' }
+            @{ Name = 'a duplicate key'; Template = '{{ <a: 1, b: 2, a: 3> }}'; Message = "Dictionary item 3 has a duplicate key: 'a'." }
+            @{ Name = 'a duplicate key in another case'; Template = '{{ <a: 1, A: 2> }}'; Message = "Dictionary item 2 has a duplicate key: 'A'." }
+            @{ Name = 'a bare key with a space'; Template = '{{ <first name: 1> }}'; Message = "Dictionary item 1 has an invalid key: 'first name'. Keys without quotes can only have letters, digits, '_', '-' and '.'; put any other key in quotes." }
+            @{ Name = 'a bare key with a bracket'; Template = '{{ <a(b): 1> }}'; Message = "Dictionary item 1 has an invalid key: 'a(b)'.*" }
+            @{ Name = 'a piped value'; Template = '{{ "x" | <a: 1> }}'; Message = 'Cannot provide a value to a dictionary literal.' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'throws for an unclosed dictionary' {
+            { Invoke-Loom -Template '{{ <a: 1 }}' } | Should-Throw -ExceptionMessage "Unrecognised expression: '<a: 1'*"
+        }
+
+        It 'counts as a level of nesting' {
+            Invoke-Loom -Template '{{ <a: <b: 1>> }}' -Depth 2 | Should-BeString -CaseSensitive '{"a":{"b":1}}'
+            { Invoke-Loom -Template '{{ <a: <b: 1>> }}' -Depth 1 } | Should-Throw -ExceptionMessage 'The expression exceeds the maximum nesting depth of 1.'
+        }
+    }
+
     Context 'Array literals' {
         BeforeAll {
             $variables = @{ count = 3; name = 'john'; list = @(1, 2); other = @(3) }
@@ -440,6 +537,43 @@ Describe 'Invoke-Loom' {
 
         It 'shares variables with the included template' {
             Invoke-Loom -Template '{{ template:include(var:p) }}|{{ var:existing }}|{{ var:created }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|updated|'
+        }
+
+        It 'passes values to the included template' {
+            Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 1>) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/row.txt') } | Should-BeString -CaseSensitive '[a:1]'
+        }
+
+        It "passes a loop's values to the included template" {
+            Invoke-Loom -Path (Join-Path $include 'values/loop.txt') -Variables @{ items = @('x', 'y') } | Should-BeString -CaseSensitive '[x:0],[y:1]'
+        }
+
+        It 'passes values from a variable holding a hashtable' {
+            Invoke-Loom -Template '{{ template:include(var:p, var:values) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/row.txt'); values = @{ item = 'h'; index = 2 } } | Should-BeString -CaseSensitive '[h:2]'
+        }
+
+        It 'passes values to a nested include' {
+            Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 0>) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/nested.txt') } | Should-BeString -CaseSensitive '[A:0]'
+        }
+
+        It "hides the parent's variables with the passed values, without changing them" {
+            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}|{{ var:name }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/shadow.txt'); name = 'parent' } | Should-BeString -CaseSensitive 'passed-changed|parent'
+        }
+
+        It "still sees the parent's other variables" {
+            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'kept' } | Should-BeString -CaseSensitive 'passed/kept'
+        }
+
+        It "doesn't keep the passed values after the include" {
+            Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 1>) }}[{{ var:item }}]' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/row.txt') } | Should-BeString -CaseSensitive '[a:1][]'
+        }
+
+        It 'allows null and an empty dictionary for the values' {
+            Invoke-Loom -Template '{{ template:include(var:p, null) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'partials/footer.txt') } | Should-BeString -CaseSensitive 'Footer'
+            Invoke-Loom -Template '{{ template:include(var:p, <>) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'partials/footer.txt') } | Should-BeString -CaseSensitive 'Footer'
+        }
+
+        It 'throws for values that are not a dictionary' {
+            { Invoke-Loom -Template '{{ template:include(var:p, "x") }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'partials/footer.txt') } } | Should-Throw -ExceptionMessage "The 'template:include' action argument 2 must be ``[dict``], but got ``[string``]."
         }
 
         It "doesn't give the included template the loop's values" {
@@ -737,8 +871,8 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ "{{" }}' | Should-BeString -CaseSensitive '{{'
         }
 
-        It 'handles escaped quotes inside a string' {
-            Invoke-Loom -Template '{{ "a\"}}" | length }}' | Should-BeString -CaseSensitive '5'
+        It 'handles doubled quotes inside a string' {
+            Invoke-Loom -Template '{{ "a""}}" | length }}' | Should-BeString -CaseSensitive '4'
         }
 
         It 'still closes a block with an unmatched quote, such as an apostrophe, and throws for the unclosed string' {
@@ -995,13 +1129,39 @@ Describe 'Invoke-Loom' {
         It 'throws for an unclosed string: <Template>' -ForEach @(
             @{ Template = '{{ "abc }}'; Expression = '"abc' }
             @{ Template = '{{ "a" | str:append("b) }}'; Expression = '"b' }
-            @{ Template = '{{ "abc\" }}'; Expression = '"abc\"' }
+            @{ Template = '{{ "a"" }}'; Expression = '"a""' }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The expression has an unclosed string: '$($Expression)'"
         }
 
-        It 'keeps an escaped quote inside a string' {
-            Invoke-Loom -Template '{{ "a \" b" }}' | Should-BeString -CaseSensitive 'a \" b'
+        It 'makes a doubled quote a single quote: <Template>' -ForEach @(
+            @{ Template = '{{ "say ""hi""" }}'; Expected = 'say "hi"' }
+            @{ Template = "{{ 'it''s' }}"; Expected = "it's" }
+            @{ Template = '{{ """" }}'; Expected = '"' }
+            @{ Template = "{{ '''' }}"; Expected = "'" }
+            @{ Template = '[{{ "" }}]'; Expected = '[]' }
+            @{ Template = '{{ "it''s" }}'; Expected = "it's" }
+            @{ Template = '{{ ["a""b", ''c''''d''] | join("|") }}'; Expected = 'a"b|c''d' }
+            @{ Template = '{{ "x" | string:append("""; |,") }}'; Expected = 'x"; |,' }
+            @{ Template = '{{ <"say ""hi""": 1> | dict:keys | join }}'; Expected = 'say "hi"' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'keeps backslashes as they are: <Template>' -ForEach @(
+            @{ Template = '{{ "C:\temp\" }}'; Expected = 'C:\temp\' }
+            @{ Template = "{{ 'C:\temp\' }}"; Expected = 'C:\temp\' }
+            @{ Template = '{{ "\\server\share\new" }}'; Expected = '\\server\share\new' }
+            @{ Template = '{{ "a\nb\t" }}'; Expected = 'a\nb\t' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It "throws for a backslash before a quote, as backslashes don't escape: <Template>" -ForEach @(
+            @{ Template = '{{ "say \"hi\"" }}'; Expression = '"say \"hi\""' }
+            @{ Template = "{{ 'it\'s' }}"; Expression = "'it\'s'" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Unrecognised expression: '$($Expression)'. Backslashes don't escape quotes in strings; double the quote instead, such as `"say `"`"hi`"`"`" or 'it''s'."
         }
 
         It 'throws for an unknown namespace' {

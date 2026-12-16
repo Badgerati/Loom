@@ -1,0 +1,1 @@
+- {{ var:service | dict:get("name") }} ({{ var:service | dict:get("status") }})

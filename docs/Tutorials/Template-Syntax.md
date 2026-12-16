@@ -93,6 +93,7 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 | Boolean | `true`, `false` | `[bool]` |
 | Null | `null` | `$null` |
 | Array | `[1, 2, 3]` | `[object[]]` |
+| Dictionary | `<name: "John", age: 42>` | Ordered dictionary |
 
 ```powershell
 '{{ "hello" }} {{ 42 }} {{ true }}' | Invoke-Loom
@@ -107,6 +108,24 @@ Strings must be in quotes. Anything that isn't a literal or an action throws an 
 '{{ hello world }}' | Invoke-Loom
 # Unrecognised expression: 'hello world'. Strings must be in quotes, such as "hello world".
 ```
+
+### Strings
+
+Strings are literal: a backslash is just a character, so Windows paths work as they are. To put a quote inside a string, use the other kind of quote, or double it:
+
+```powershell
+'{{ "say ""hi""" }}, {{ "it''s" }}, {{ "C:\temp\" }}' | Invoke-Loom
+# say "hi", it's, C:\temp\
+```
+
+| Write | For |
+|---|---|
+| `"say ""hi"""` or `'say "hi"'` | `say "hi"` |
+| `'it''s'` or `"it's"` | `it's` |
+| `"C:\temp\"` | `C:\temp\` |
+| `"\\server\share"` | `\\server\share` |
+
+There are no escape sequences, so `"a\nb"` is `a\nb`, not a line break; use [string:newline](Namespaces/String.md) for those.
 
 ### Arrays
 
@@ -125,6 +144,27 @@ Each item in an array is an expression of its own, so it can be a literal, a var
 '{{ [1, "two"] }}' | Invoke-Loom
 # Array items must all be the same type: item 2 is [string], but item 1 is [int].
 ```
+
+### Dictionaries
+
+Each entry is `key: value`, and each value is an expression of its own, like an array item. Dictionaries are output as compact JSON:
+
+```powershell
+'{{ <name: var:name | upper, tags: ["web", "api"]> }}' | Invoke-Loom -Variables @{ name = 'john' }
+# {"name":"JOHN","tags":["web","api"]}
+```
+
+- Keys are strings, without quotes. They can have letters, digits, `_`, `-` and `.`; put any other key in quotes, like `<"first name": "John">`.
+- Keys keep their order, and are case-insensitive, so a duplicate, even in another case, throws.
+- Values can be any type, including `null`, and dictionaries can be nested.
+- `<>` is an empty dictionary, and each level counts towards the [nesting depth](#nesting-depth).
+
+```powershell
+'{{ <a: 1, A: 2> }}' | Invoke-Loom
+# Dictionary item 2 has a duplicate key: 'A'.
+```
+
+Use the [dict](Namespaces/Dict.md) actions to read them.
 
 ## Pipelines
 
@@ -209,4 +249,6 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
 - `{{ var:user.name }}`: `Unrecognised expression: 'var:user.name'. Strings must be in quotes, ...`
 - `{{ don't }}`: `The expression has an unclosed string: 'don't'`
+- `{{ "say \"hi\"" }}`: `Backslashes don't escape quotes in strings; double the quote instead, ...`
+- `{{ <first name: "John"> }}`: `Dictionary item 1 has an invalid key: 'first name'. Keys without quotes can only have ...`
 - `{{ coalesce(null,, "z") }}`: `Argument 2 of 'coalesce' is empty. Use null for no value, or remove the extra comma.`

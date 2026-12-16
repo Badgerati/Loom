@@ -110,12 +110,11 @@ function Find-LoomTemplateBlockEnd {
 
     # find the "}}" that closes a block, skipping any inside a string - so "{{ '}}' }}" closes at the last "}}"
     $quote = $null
-    $isEscaped = $false
 
     for ($i = $Start; $i -lt $Template.Length; $i++) {
         $char = $Template[$i]
 
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -126,8 +125,6 @@ function Find-LoomTemplateBlockEnd {
         elseif (($null -eq $quote) -and ($char -eq '}') -and ($i + 1 -lt $Template.Length) -and ($Template[$i + 1] -eq '}')) {
             return $i
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     # a string that's never closed, such as the apostrophe in "{{ don't }}", would hide every "}}" - so fall back to
