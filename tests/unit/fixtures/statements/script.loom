@@ -1,0 +1,7 @@
+@foreach ['a', 'b'];
+    @if each:index | eq(0);
+        each:value | upper;
+    @else;
+        each:value;
+    @end;
+@end

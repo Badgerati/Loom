@@ -1,4 +1,5 @@
 [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Pester shares variables between setup and test blocks')]
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingCmdletAliases', 'loom', Justification = 'A test calls Invoke-Loom by its loom alias')]
 param()
 
 BeforeAll {
@@ -1272,6 +1273,238 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Statements' {
+        BeforeAll {
+            $statements = Join-Path $fixtures 'statements'
+        }
+
+        It 'loops over an array with @foreach, each:value and each:index' {
+            Invoke-Loom -Template '{{ @foreach ["a", "b"] }}{{ each:index }}{{ each:value }}{{ @end }}' | Should-BeString -CaseSensitive '0a1b'
+        }
+
+        It 'outputs nothing for an empty array with @foreach' {
+            Invoke-Loom -Template 'x{{ @foreach [] }}y{{ @end }}z' | Should-BeString -CaseSensitive 'xz'
+        }
+
+        It 'gives each:value and each:index of the innermost @foreach' {
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ @foreach ["a", "b"] }}{{ each:value }}{{ each:index }}{{ @end }};{{ each:value }} {{ @end }}' | Should-BeString -CaseSensitive 'a0b1;1 a0b1;2 '
+        }
+
+        It 'throws when @foreach is given <Name>' -ForEach @(
+            @{ Name = 'a string'; Value = '"abc"'; Type = 'string' }
+            @{ Name = 'an int'; Value = '3'; Type = 'int' }
+            @{ Name = 'a dictionary'; Value = '<a: 1>'; Type = 'dict' }
+            @{ Name = 'null'; Value = 'null'; Type = 'null' }
+        ) {
+            { Invoke-Loom -Template "{{ @foreach $Value }}x{{ @end }}" } | Should-Throw -ExceptionMessage "The '@foreach' statement on line 1 must loop over an ``[array``], but got ``[$Type``]."
+        }
+
+        It 'throws when the foreach action is given a value that is not an array' {
+            { Invoke-Loom -Template '{{ "abc" | foreach(each:value) }}' } | Should-Throw -ExceptionMessage "The 'loom:foreach' action value must be ``[array``], but got ``[string``]."
+        }
+
+        It 'removes a variable created in a @foreach item once the item ends' {
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ var:x | default("-") }}{{ each:value | var("x") }}{{ @end }}{{ var:x | default("gone") }}' | Should-BeString -CaseSensitive '--gone'
+        }
+
+        It 'updates an outer variable from inside a @foreach' {
+            Invoke-Loom -Template '{{ 0 | var("total") }}{{ @foreach [1, 2, 3] }}{{ var:total | int:add(each:value) | var("total") }}{{ @end }}{{ var:total }}' | Should-BeString -CaseSensitive '6'
+        }
+
+        It 'repeats @while its condition is true' {
+            Invoke-Loom -Template '{{ 0 | var("c") }}{{ @while var:c | lt(3) }}{{ var:c }}{{ var:c | int:add(1) | var("c") }}{{ @end }}' | Should-BeString -CaseSensitive '012'
+        }
+
+        It 'gives the pass number as each:index in @while' {
+            Invoke-Loom -Template '{{ 0 | var("c") }}{{ @while var:c | lt(3) }}{{ each:index }}{{ var:c | int:add(1) | var("c") }}{{ @end }}' | Should-BeString -CaseSensitive '012'
+        }
+
+        It 'chooses the <Name> with @if' -ForEach @(
+            @{ Name = 'if branch'; X = $true; Y = $true; Expected = 'x' }
+            @{ Name = 'elseif branch'; X = $false; Y = $true; Expected = 'y' }
+            @{ Name = 'else branch'; X = $false; Y = $false; Expected = 'z' }
+        ) {
+            Invoke-Loom -Template '{{ @if var:x }}x{{ @elseif var:y }}y{{ @else }}z{{ @end }}' -Variables @{ x = $X; y = $Y } | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'outputs nothing when no @if branch matches and there is no @else' {
+            Invoke-Loom -Template 'a{{ @if false }}b{{ @elseif false }}c{{ @end }}d' | Should-BeString -CaseSensitive 'ad'
+        }
+
+        It 'treats a null condition as false' {
+            Invoke-Loom -Template '{{ @if var:missing }}yes{{ @else }}no{{ @end }}' | Should-BeString -CaseSensitive 'no'
+            Invoke-Loom -Template '{{ @while var:missing }}x{{ @end }}done' | Should-BeString -CaseSensitive 'done'
+        }
+
+        It 'throws for a <Keyword> condition that is not a bool' -ForEach @(
+            @{ Keyword = 'if'; Template = '{{ @if 1 }}x{{ @end }}' }
+            @{ Keyword = 'elseif'; Template = '{{ @if false }}x{{ @elseif "yes" }}y{{ @end }}' }
+            @{ Keyword = 'while'; Template = '{{ @while 1 }}x{{ @end }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '@$Keyword' condition on line 1 must be ``[bool``], but got ``[*``]."
+        }
+
+        It 'only evaluates the branch that matches' {
+            Invoke-Loom -Template '{{ @if true }}a{{ @elseif loom:throw("no") }}b{{ @else }}{{ loom:throw("no") }}{{ @end }}' | Should-BeString -CaseSensitive 'a'
+        }
+
+        It 'keeps variables created inside @if' {
+            Invoke-Loom -Template '{{ @if true }}{{ "a" | var("z") }}{{ @end }}{{ var:z }}' | Should-BeString -CaseSensitive 'a'
+        }
+
+        It 'reads keywords in any case' {
+            Invoke-Loom -Template '{{ @IF true }}a{{ @Else }}b{{ @END }}' | Should-BeString -CaseSensitive 'a'
+        }
+
+        It 'runs statements inside one block' {
+            Invoke-Loom -Template '{{ @if var:x; "yes"; @else; "no"; @end }}' -Variables @{ x = $false } | Should-BeString -CaseSensitive 'no'
+        }
+
+        It 'still calls the foreach action without @' {
+            Invoke-Loom -Template '{{ [1, 2] | foreach(each:value | int:add(1)) | join(",") }}' | Should-BeString -CaseSensitive '2,3'
+        }
+
+        It 'runs statements in a script' {
+            Invoke-Loom -Template '@foreach int:range(3); each:value; @end' -AsScript | Should-BeString -CaseSensitive '123'
+        }
+
+        It 'runs statements in a .loom file' {
+            Invoke-Loom -Path (Join-Path $statements 'script.loom') | Should-BeString -CaseSensitive 'Ab'
+        }
+
+        It 'gives the line in a .loom file for a structure error' {
+            { Invoke-Loom -Path (Join-Path $statements 'broken.loom') } | Should-Throw -ExceptionMessage "The '@end' statement on line 3 has no block to end."
+        }
+
+        It 'removes the lines of statements that stand alone, with <Name> line breaks' -ForEach @(
+            @{ Name = 'LF'; NewLine = "`n" }
+            @{ Name = 'CRLF'; NewLine = "`r`n" }
+        ) {
+            $template = @('{{ @foreach ["a", "b"] }}', '- {{ each:value }}', '{{ @end }}', 'end') -join $NewLine
+            Invoke-Loom -Template $template | Should-BeString -CaseSensitive (@('- a', '- b', 'end') -join $NewLine)
+        }
+
+        It 'removes indented standalone statements, and blank lines between them' {
+            $template = "start`n  {{ @if true }}`n  {{ @if true }}`n    x`n  {{ @end }}`n  {{ @end }}`nend"
+            Invoke-Loom -Template $template | Should-BeString -CaseSensitive "start`n    x`nend"
+        }
+
+        It 'keeps a line where a statement shares it with text' {
+            Invoke-Loom -Template "a {{ @if true }}b{{ @end }} c`nd" | Should-BeString -CaseSensitive "a b c`nd"
+        }
+
+        It 'keeps the line of a block that holds an expression as well as statements' {
+            Invoke-Loom -Template "{{ @if true; 'x' }}`ny`n{{ @end }}" | Should-BeString -CaseSensitive "x`ny`n"
+        }
+
+        It 'removes standalone statements on the first and last lines' {
+            Invoke-Loom -Template "{{ @if true }}`nx`n{{ @end }}" | Should-BeString -CaseSensitive "x`n"
+        }
+
+        It 'applies trim markers to statements' {
+            Invoke-Loom -Template "a`n {{- @if true -}} `n b `n {{- @end -}} `n c" | Should-BeString -CaseSensitive 'abc'
+        }
+
+        It 'includes partials inside a loop, with statements in the partial' {
+            $expected = "Items:`r`n* a`r`n- b`r`nDone"
+            Invoke-Loom -Path (Join-Path $statements 'page.txt') -Variables @{ items = @('a', 'b') } | Should-BeString -CaseSensitive $expected
+        }
+
+        It 'throws for an unclosed block in an included partial' {
+            { Invoke-Loom -Path (Join-Path $statements 'unclosed.txt') } | Should-Throw -ExceptionMessage "The '@if' block on line 2 has no '@end'."
+        }
+
+        It 'throws for a syntax error in a branch that does not run' {
+            { Invoke-Loom -Template '{{ @if false }}{{ upper( }}{{ @end }}' } | Should-Throw -ExceptionMessage "Unrecognised expression: 'upper('*"
+        }
+
+        It 'checks the structure before rendering anything' {
+            Mock -CommandName Out-File -ModuleName Loom -RemoveParameterType 'Encoding' -MockWith {}
+            { Invoke-Loom -Template '{{ "x" }}{{ @end }}' -OutFile 'out.txt' } | Should-Throw -ExceptionMessage "The '@end' statement on line 1 has no block to end."
+            Should-Invoke -CommandName Out-File -ModuleName Loom -Times 0 -Exactly
+        }
+
+        It 'throws for <Name>' -ForEach @(
+            @{ Name = 'an @end with no block'; Template = "a`n{{ @end }}"; Message = "The '@end' statement on line 2 has no block to end." }
+            @{ Name = 'an @else outside @if'; Template = '{{ @foreach [1] }}{{ @else }}{{ @end }}'; Message = "The '@else' statement on line 1 isn't inside an '@if' block." }
+            @{ Name = 'an @elseif outside @if'; Template = '{{ @elseif true }}'; Message = "The '@elseif' statement on line 1 isn't inside an '@if' block." }
+            @{ Name = 'a second @else'; Template = "{{ @if true }}`n{{ @else }}`n{{ @else }}`n{{ @end }}"; Message = "The '@if' block on line 1 has more than one '@else' (line 3)." }
+            @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 comes after the '@else' of the '@if' block on line 1." }
+            @{ Name = 'a block with no @end'; Template = "a`n`n{{ @while false }}"; Message = "The '@while' block on line 3 has no '@end'." }
+            @{ Name = 'an unknown statement'; Template = '{{ @for [1] }}'; Message = "Unknown statement '@for' on line 1. Statements are @foreach, @while, @if, @elseif, @else and @end." }
+            @{ Name = 'an @if with no condition'; Template = '{{ @if }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a condition." }
+            @{ Name = 'an @foreach with no value'; Template = '{{ @foreach }}{{ @end }}'; Message = "The '@foreach' statement on line 1 needs a value to loop over." }
+            @{ Name = 'a condition with no space'; Template = '{{ @if(true) }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a space after '@if': '@if(true)'." }
+            @{ Name = 'an @else if'; Template = '{{ @if true }}{{ @else if true }}{{ @end }}'; Message = "The '@else if' statement on line 1 isn't valid. Use '@elseif' instead." }
+            @{ Name = 'an @end with text after it'; Template = '{{ @if true }}{{ @end if }}'; Message = "The '@end' statement on line 1 can't have anything after it: '@end if'." }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'gives the line of a statement inside a multi-line block' {
+            { Invoke-Loom -Template "a`n{{ @if true;`n  'x';`n@end;`n@end }}" } | Should-Throw -ExceptionMessage "The '@end' statement on line 5 has no block to end."
+        }
+
+        It 'throws for blocks nested deeper than -Depth' {
+            Invoke-Loom -Template '{{ @if true }}{{ @if true }}x{{ @end }}{{ @end }}' -Depth 2 | Should-BeString -CaseSensitive 'x'
+            { Invoke-Loom -Template '{{ @if true }}{{ @if true }}{{ @if true }}x{{ @end }}{{ @end }}{{ @end }}' -Depth 2 } | Should-Throw -ExceptionMessage "The '@if' block on line 1 is nested deeper than the maximum depth of 2."
+        }
+    }
+
+    Context 'MaxIterations' {
+        It 'allows loops within the default limit' {
+            Invoke-Loom -Template '{{ @foreach int:range(500) }}{{ @end }}{{ int:range(500) | foreach(each:value) | length }}' | Should-BeString -CaseSensitive '500'
+        }
+
+        It 'throws for a @while that never ends' {
+            { Invoke-Loom -Template '{{ @while true }}{{ @end }}' -MaxIterations 50 } | Should-Throw -ExceptionMessage 'The template ran more than 50 loop iterations (MaxIterations).'
+        }
+
+        It 'counts every pass of nested loops against one budget' {
+            $template = '{{ @foreach [1, 2, 3] }}{{ @foreach [1, 2, 3] }}x{{ @end }}{{ @end }}'
+            Invoke-Loom -Template $template -MaxIterations 12 | Should-BeString -CaseSensitive 'xxxxxxxxx'
+            { Invoke-Loom -Template $template -MaxIterations 11 } | Should-Throw -ExceptionMessage 'The template ran more than 11 loop iterations (MaxIterations).'
+        }
+
+        It 'counts the passes of the <_> action' -ForEach @('foreach', 'where') {
+            Invoke-Loom -Template "{{ [1, 2, 3] | $($_)(true) | length }}" -MaxIterations 3 | Should-BeString -CaseSensitive '3'
+            { Invoke-Loom -Template "{{ [1, 2, 3, 4] | $($_)(true) }}" -MaxIterations 3 } | Should-Throw -ExceptionMessage 'The template ran more than 3 loop iterations (MaxIterations).'
+        }
+
+        It 'counts loops in included templates' {
+            $path = Join-Path $fixtures 'statements/partials/loop.txt'
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath (Join-Path $fixtures 'statements') -Variables @{ p = $path } -MaxIterations 2 | Should-BeString -CaseSensitive '..'
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath (Join-Path $fixtures 'statements') -Variables @{ p = $path } -MaxIterations 1 } | Should-Throw -ExceptionMessage 'The template ran more than 1 loop iterations (MaxIterations).'
+        }
+
+        It 'starts a new budget for each call' {
+            $context = New-LoomContext -MaxIterations 3
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}x{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'xxx'
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}x{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'xxx'
+        }
+
+        It 'uses the limit of a supplied context' {
+            $context = New-LoomContext -MaxIterations 2
+            { Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage 'The template ran more than 2 loop iterations (MaxIterations).'
+        }
+
+        It 'uses -MaxIterations over a supplied context, without changing the context' {
+            $context = New-LoomContext -MaxIterations 2
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}x{{ @end }}' -Context $context -MaxIterations 3 | Should-BeString -CaseSensitive 'xxx'
+            $context.Defaults.MaxIterations | Should-Be 2
+        }
+
+        It 'uses the default limit for a supplied context without one' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('MaxIterations')
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}x{{ @end }}{{ [1, 2] | foreach(each:value) | length }}' -Context $context | Should-BeString -CaseSensitive 'xxx2'
+        }
+
+        It 'throws for a limit less than 1' {
+            { Invoke-Loom -Template 'x' -MaxIterations 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
     Context 'Errors' {
         It 'throws for an empty pipeline stage: <Template>' -ForEach @(
             @{ Template = '{{ "a" || upper }}'; Expression = '"a" || upper' }
@@ -1794,6 +2027,7 @@ Describe 'New-LoomContext' {
         $context.Defaults.RegexTimeout | Should-Be 1000
         $context.Defaults.MaxStringLength | Should-Be 500000
         $context.Defaults.MaxRangeSize | Should-Be 5000
+        $context.Defaults.MaxIterations | Should-Be 100000
         $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'All'
         $context.Defaults.IncludePath.Length | Should-Be 0
     }
@@ -1835,6 +2069,14 @@ Describe 'New-LoomContext' {
         $context = New-LoomContext -MaxStringLength 100 -MaxRangeSize 10
         $context.Defaults.MaxStringLength | Should-Be 100
         $context.Defaults.MaxRangeSize | Should-Be 10
+    }
+
+    It 'sets the loop limit' {
+        (New-LoomContext -MaxIterations 20).Defaults.MaxIterations | Should-Be 20
+    }
+
+    It 'throws for a loop limit less than 1' {
+        { New-LoomContext -MaxIterations 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }
 
     It 'sets the trim mode' {

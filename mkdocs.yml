@@ -81,6 +81,7 @@ nav:
       - Variables: Tutorials/Variables.md
       - Logic: Tutorials/Logic.md
       - Loops: Tutorials/Loops.md
+      - Statements: Tutorials/Statements.md
       - Template Files: Tutorials/Template-Files.md
       - Includes: Tutorials/Includes.md
       - Scripts: Tutorials/Scripts.md

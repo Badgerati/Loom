@@ -1,3 +1,10 @@
+# Access rules. $context.Access holds approve/deny lists for namespaces and, per namespace, action names, set with the
+# public Approve-/Deny-LoomNamespace and Approve-/Deny-LoomAction; there are no Invoke-Loom parameters for them.
+# Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action. Deny wins;
+# an empty approve list allows everything; names use -like wildcards; for env and var the name is the variable name.
+# Internal routing (Resolve-LoomActionByType) passes -Internal to skip the check. New dispatch paths must be checked,
+# or pass -Internal only when routing.
+
 function Resolve-LoomNamespace {
     param(
         [Parameter(Mandatory = $true)]

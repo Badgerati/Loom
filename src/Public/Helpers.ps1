@@ -34,6 +34,15 @@ function ConvertTo-LoomString {
         return $Value
     }
 
+    # ints and bools directly, as Out-String is slow - these are often output once per loop pass
+    if ($Value -is [int]) {
+        return $Value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    }
+
+    if ($Value -is [bool]) {
+        return $Value.ToString()
+    }
+
     # dictionaries are compact JSON
     if ($Value -is [System.Collections.IDictionary]) {
         return (ConvertTo-LoomJson -Value $Value)

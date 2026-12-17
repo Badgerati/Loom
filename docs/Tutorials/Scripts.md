@@ -34,6 +34,19 @@ Run any string, or any file, as a script with `-AsScript`:
 # Hello, JOHN!
 ```
 
+## Statements
+
+[Control statements](Statements.md) work in scripts too, separated by `;` like everything else:
+
+```text
+@foreach var:items;
+    each:index | int:add(1);
+    ". ";
+    each:value;
+    string:newline;
+@end;
+```
+
 ## Tips
 
 * 🔢 Each result is converted to text when it's output, so numbers need no conversion. Use [as:string](Namespaces/As.md) only to pass one to a string action.

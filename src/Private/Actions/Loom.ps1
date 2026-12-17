@@ -120,7 +120,7 @@ function Register-LoomActionLoomFilter {
         return ($null -eq $Loom.Value)
     }
 
-    Register-LoomAction @Parameters -Name 'foreach' -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'foreach' -ValueType (New-LoomArgumentType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
@@ -128,6 +128,7 @@ function Register-LoomActionLoomFilter {
         $Loom.Metadata = $Loom.Metadata.Clone()
 
         foreach ($value in $Loom.Value) {
+            Add-LoomIteration -Context $Loom.Context
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
@@ -146,6 +147,7 @@ function Register-LoomActionLoomFilter {
         $Loom.Metadata = $Loom.Metadata.Clone()
 
         foreach ($value in $Loom.Value) {
+            Add-LoomIteration -Context $Loom.Context
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
 
@@ -197,6 +199,7 @@ function Register-LoomActionLoomFilter {
     # the value of the case whose key matches the string value, ignoring case - else the default, or an error. both
     # arguments are lazy: for a dictionary literal, only the matching case's value is evaluated, and the default only
     # when nothing matches. any other dictionary, such as var:cases, is evaluated as a whole first
+    # (a single-stage AST may be one hashtable rather than an array, so it's wrapped in @() before indexing stages)
     Register-LoomAction @Parameters -Name 'switch' -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -MinArguments 1 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
         # the argument's pipeline stages - a single stage may not be in an array
         $stages = @($Loom.Arguments[0].Ast)

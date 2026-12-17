@@ -1,0 +1,160 @@
+# Statements
+
+Control statements choose or repeat parts of a template: whole lines and sections, not just values. They start with `@`, and each block ends with `@end`:
+
+| Statement | Does |
+|---|---|
+| `@if <condition>` | Outputs its section when the condition is `True` |
+| `@elseif <condition>` | Checked when the conditions before it were all `False` |
+| `@else` | Outputs its section when no condition was `True` |
+| `@foreach <array>` | Outputs its section once for each item |
+| `@while <condition>` | Outputs its section while the condition is `True` |
+| `@end` | Ends the innermost `@if`, `@foreach` or `@while` |
+
+Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too.
+
+## If
+
+```powershell
+$template = @'
+{{ @if var:count | gt(5) }}
+Count is greater than 5
+{{ @else }}
+Count is 5 or less
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{ count = 7 }
+# Count is greater than 5
+```
+
+Add `@elseif` for more choices. Only the first matching section is output, and later conditions aren't evaluated:
+
+```powershell
+$template = @'
+{{ @if var:env | eq("prod") }}
+level: warning
+{{ @elseif var:env | eq("test") }}
+level: info
+{{ @else }}
+level: debug
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{ env = 'test' }
+# level: info
+```
+
+- A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `False`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values.
+- Use `@elseif`, not `@else if`.
+- Variables set inside an `@if` section are kept after it.
+
+## Foreach
+
+Outputs its section once for each item of an array. Inside it, `each:value` is the current item and `each:index` its position, starting at 0, as in the [foreach action](Loops.md):
+
+```powershell
+$template = @'
+Services:
+{{ @foreach var:services }}
+- {{ each:index }}: {{ each:value }}
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{ services = @('orders', 'billing', 'search') }
+# Services:
+# - 0: orders
+# - 1: billing
+# - 2: search
+```
+
+- The value must be an array: an empty one outputs nothing, and anything else throws, including `null`. For an optional list, use `var:items | default([])`.
+- Each item gets its own [variable scope](Variables.md#scopes): variables created inside are removed after the item, while existing ones are updated.
+- In nested loops, `each:value` and `each:index` are the innermost loop's.
+
+## While
+
+Outputs its section while the condition is `True`, checking it before each pass. Change something inside, or the loop never ends:
+
+```powershell
+$template = @'
+{{ @while var:n | lt(100) }}
+{{ var:n }}{{ var:n | int:multiply(2) | var("n") }}
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{ n = 1 }
+# 1
+# 2
+# 4
+# 8
+# 16
+# 32
+# 64
+```
+
+- `each:index` is the pass number, starting at 0.
+- Each pass gets its own variable scope, like `@foreach`, so update a variable that already exists, as `n` above.
+
+## Lines and Whitespace
+
+A block that holds only statements, alone on its line apart from spaces and tabs, removes that whole line, line break included. So the statements above leave no blank lines behind, even when indented.
+
+When a statement shares its line with text, only the statement is removed:
+
+```powershell
+'Tags: {{ @foreach var:tags }}{{ each:value }}{{ @if each:index | lt(1) }}, {{ @end }}{{ @end }}' |
+    Invoke-Loom -Variables @{ tags = @('web', 'api') }
+# Tags: web, api
+```
+
+[Trim markers](Template-Syntax.md#whitespace-control) work on statements as well, for any other layout.
+
+## One Block
+
+A block can hold several statements, separated by `;`, like [multiple expressions](Template-Syntax.md#multiple-expressions):
+
+```powershell
+'Status: {{ @if var:ok; "up"; @else; "down"; @end }}' | Invoke-Loom -Variables @{ ok = $true }
+# Status: up
+```
+
+In a [script](Scripts.md), every statement is separated by `;`:
+
+```powershell
+'@foreach var:items; each:value | upper; string:newline; @end' | Invoke-Loom -Variables @{ items = @('a', 'b') } -AsScript
+# A
+# B
+```
+
+## Loop Limit
+
+Every loop pass in one call counts against a limit of 100,000, across all loops: `@foreach`, `@while`, and the `foreach` and `where` actions, including in included templates. This stops a loop that never ends, or nested loops, from hanging the caller:
+
+```powershell
+'{{ @while true }}x{{ @end }}' | Invoke-Loom -MaxIterations 1000
+# The template ran more than 1000 loop iterations (MaxIterations).
+```
+
+Change it with `-MaxIterations` on [Invoke-Loom](../Functions/Invoke-Loom.md) or [New-LoomContext](../Functions/New-LoomContext.md). Templates can't change it.
+
+## Errors
+
+The whole template is checked before anything is output, so a mistake in a section that doesn't run is still found. Errors name the line of the statement:
+
+```powershell
+"Hi`n{{ @if true }}`nthere" | Invoke-Loom
+# The '@if' block on line 2 has no '@end'.
+```
+
+- `{{ @end }}` with nothing open: `The '@end' statement on line 1 has no block to end.`
+- `{{ @if "yes" }}`: `The '@if' condition on line 1 must be [bool], but got [string].`
+- `{{ @foreach var:name }}` for a string: `The '@foreach' statement on line 1 must loop over an [array], but got [string].`
+- `{{ @for ... }}`: `Unknown statement '@for' on line 1. Statements are @foreach, @while, @if, @elseif, @else and @end.`
+- Blocks nested deeper than [-Depth](Template-Syntax.md#nesting-depth) throw, and each block is one level.
+
+## Tips
+
+* 🧹 A line holding only an expression that outputs nothing, like setting a variable, still leaves its line break. Set it on a line that outputs something, pass it in with `-Variables`, or add a trim marker.
+* 🔁 To use an outer loop's item inside an inner loop, save it first: `{{ each:value | var("server") }}`.
+* 🧩 Combine with [includes](Includes.md) to render a partial for each item.

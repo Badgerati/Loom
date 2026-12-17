@@ -1,0 +1,1 @@
+{{ @if var:index | eq(0) }}* {{ @else }}- {{ @end }}{{ var:name }}

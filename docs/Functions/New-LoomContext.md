@@ -7,8 +7,8 @@ Creates a new Loom context.
 
 ```powershell
 New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
- [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-TrimMode] <String>]
- [[-IncludePath] <String[]>] [<CommonParameters>]
+ [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-MaxIterations] <Int32>]
+ [[-TrimMode] <String>] [[-IncludePath] <String[]>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -132,6 +132,25 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -MaxIterations
+The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
+the "foreach" and "where" actions, including in included templates.
+A template that runs more throws an error, so a
+loop that never ends, or nested loops, can't hang the caller.
+The default is 100000.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 7
+Default value: 100000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -TrimMode
 How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
 text after it.
@@ -147,7 +166,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 7
+Position: 8
 Default value: All
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -166,7 +185,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 8
+Position: 9
 Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False

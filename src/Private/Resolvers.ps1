@@ -540,6 +540,8 @@ function Invoke-LoomResolverAction {
     }
     catch [System.Management.Automation.MethodInvocationException] {
         # rethrow the action's own error, rather than the "Exception calling InvokeWithContext" wrapper
+        # - this keeps its error record, so the LoomTemplateThrow ID of loom:throw/assert survives lazy arguments, loops
+        # and includes
         throw $_.Exception.InnerException
     }
 

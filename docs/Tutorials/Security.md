@@ -83,6 +83,7 @@ These are set with parameters on [New-LoomContext](../Functions/New-LoomContext.
 | `-RegexTimeout` | Milliseconds a regex [match](Namespaces/String.md#inspecting) can take | 1000 |
 | `-MaxStringLength` | Characters built by `repeat`, `indent` and `string:random` | 500,000 |
 | `-MaxRangeSize` | Items built by `int:range` and `double:range` | 5,000 |
+| `-MaxIterations` | Loop passes in one call, across every `@foreach`, `@while`, `foreach` and `where` | 100,000 |
 
 Going over a limit throws an error.
 
@@ -101,7 +102,7 @@ $context = New-LoomContext | Deny-LoomNamespace -Namespace 'template' -PassThru
 A good starting point is to block environment variables and includes, allow only the variables the template needs, and tighten the limits:
 
 ```powershell
-$context = New-LoomContext -RegexTimeout 250 -MaxStringLength 10000 -MaxRangeSize 100 |
+$context = New-LoomContext -RegexTimeout 250 -MaxStringLength 10000 -MaxRangeSize 100 -MaxIterations 1000 |
     Deny-LoomNamespace -Namespace 'env', 'template' -PassThru |
     Approve-LoomAction -Namespace 'var' -Name 'name', 'items' -PassThru
 

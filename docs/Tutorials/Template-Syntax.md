@@ -28,6 +28,15 @@ Separate expressions in one block with `;`. Their results are joined with nothin
 
 For files made only of expressions, see [Scripts](Scripts.md).
 
+## Statements
+
+Blocks starting with `@` are control statements, which choose or repeat whole sections of the template, ending with `@end`. See [Statements](Statements.md):
+
+```powershell
+'{{ @foreach var:tags }}[{{ each:value }}]{{ @end }}' | Invoke-Loom -Variables @{ tags = @('web', 'api') }
+# [web][api]
+```
+
 ## Whitespace Control
 
 Add a `-` inside the braces to trim the template's whitespace around an expression, like Jinja:
@@ -252,3 +261,4 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ "say \"hi\"" }}`: `Backslashes don't escape quotes in strings; double the quote instead, ...`
 - `{{ <first name: "John"> }}`: `Dictionary item 1 has an invalid key: 'first name'. Keys without quotes can only have ...`
 - `{{ coalesce(null,, "z") }}`: `Argument 2 of 'coalesce' is empty. Use null for no value, or remove the extra comma.`
+- `{{ @end }}`: `The '@end' statement on line 1 has no block to end.` See [Statements](Statements.md#errors) for the others.

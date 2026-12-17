@@ -37,6 +37,9 @@ $variables = @{ count = 7; env = 'prod'; flag = $true; empty = '' }
 # True
 ```
 
+!!! tip
+    To output whole sections of a template based on a condition, use the [@if statement](Statements.md#if).
+
 ## Ternary
 
 `ternary(a, b)` returns `a` if the piped value is `True`, otherwise `b`. Only the chosen one is evaluated:

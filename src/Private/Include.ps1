@@ -1,3 +1,17 @@
+# template:include - path rules, per-call state, and rendering a partial.
+#
+# - State is in $context.Includes (New-LoomIncludeState, set per Invoke-Loom call): the allowed roots (the -Path
+#   template's folder, plus Defaults.IncludePath, as full paths), the including template's folder (relative paths
+#   resolve from it; a string template has none, so relative paths throw), the stack of templates being rendered (loop
+#   detection), the level (each include is one level of Defaults.Depth), and a cache of each file's parsed statement
+#   tree.
+# - Resolve-LoomIncludePath rejects device paths and any ':' but a drive letter's, checks the GetFullPath result is
+#   inside a root (with a trailing separator), and rejects any LinkType (symlink, junction, hard link) from the file up
+#   to the root. Link checks can't be unit tests (tests don't write files), so check them by hand when changing them.
+# - A partial renders in a new variable scope with new metadata, so it sees variables but not each:value. The optional
+#   values dictionary is written straight into that scope (not with Set-LoomVariable), so passed values hide the
+#   parent's variables of the same name without changing them. Files are read as UTF-8.
+
 function Get-LoomPathComparison {
     # Windows paths are case-insensitive, others are case-sensitive
     if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
@@ -228,12 +242,12 @@ function Invoke-LoomInclude {
         throw "The template '$($fullPath)' can't be included: includes are nested deeper than the maximum depth of $($Context.Defaults.Depth)."
     }
 
-    # read and tokenise each template once per call - as UTF-8, as Windows PowerShell 5.1 reads files without a BOM as
+    # read and parse each template once per call - as UTF-8, as Windows PowerShell 5.1 reads files without a BOM as
     # ANSI. a ".loom" file is a script
     if (!$state.Cache.ContainsKey($fullPath)) {
         $template = [System.IO.File]::ReadAllText($fullPath, [System.Text.UTF8Encoding]::new($false))
         $asScript = ([System.IO.Path]::GetExtension($fullPath) -ieq '.loom')
-        $state.Cache[$fullPath] = Get-LoomTemplateToken -Template $template -TrimMode $Context.Defaults.TrimMode -AsScript:$asScript
+        $state.Cache[$fullPath] = Get-LoomTemplateNode -Template $template -Context $Context -AsScript:$asScript
     }
 
     # render it in a new variable scope, holding any variables passed to it, with relative includes from its own
@@ -252,7 +266,7 @@ function Invoke-LoomInclude {
             }
         }
 
-        return Invoke-LoomTemplate -Tokens $state.Cache[$fullPath] -Context $Context
+        return Invoke-LoomTemplate -Nodes $state.Cache[$fullPath] -Context $Context
     }
     finally {
         Pop-LoomScope -Context $Context

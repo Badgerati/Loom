@@ -15,8 +15,12 @@ The PowerShell Gallery API key, used by the Deploy task to publish the module.
 Invoke-Build Test
 
 .EXAMPLE
+Invoke-Build Check
+
+.EXAMPLE
 Invoke-Build Deploy -ApiPassword '<api-key>'
 #>
+[System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingCmdletAliases', '', Justification = 'task, exec and assert are InvokeBuild''s build-script keywords.')]
 [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'ApiPassword', Justification = 'Publish-Module takes the API key as a string.')]
 # a plain parameter, without [Parameter()]: Invoke-Build adds the script's parameters to its own, and an advanced
 # script's common parameters would clash with them
@@ -28,15 +32,18 @@ param(
 # the versions of the modules and tools the build uses, installed if they're missing
 $Versions = @{
     # runs the tests
-    Pester         = '6.0.1'
+    Pester           = '6.0.1'
+
+    # lints the code, in the Check task
+    PSScriptAnalyzer = '1.22.0'
 
     # generates the function documentation from the comment-based help
-    PlatyPS        = '0.14.2'
+    PlatyPS          = '0.14.2'
 
     # builds the documentation site, with the Material theme, and deploys it as versions with mike
-    MkDocs         = '1.6.1'
-    MkDocsMaterial = '9.7.7'
-    Mike           = '2.2.0'
+    MkDocs           = '1.6.1'
+    MkDocsMaterial   = '9.7.7'
+    Mike             = '2.2.0'
 }
 
 function Test-LoomBuildIsWindows {
@@ -181,6 +188,65 @@ function Get-LoomBuildModuleInstalled($name, $version) {
     return ($null -ne $installed)
 }
 
+function Install-LoomBuildModule($name, $version) {
+    if (Get-LoomBuildModuleInstalled $name $version) {
+        Write-Build Green "$($name) $($version) is already installed."
+        return
+    }
+
+    Write-Build Yellow "$($name) $($version) is missing, installing..."
+    $params = @{
+        Name               = $name
+        RequiredVersion    = $version
+        Scope              = 'CurrentUser'
+        Force              = $true
+        SkipPublisherCheck = $true
+        AllowClobber       = $true
+        AllowPrerelease    = $true
+        ErrorAction        = 'Stop'
+    }
+
+    Install-Module @params
+}
+
+function Get-LoomBuildShell {
+    # the shells to check with: this one, and on Windows the other edition too, if it's installed
+    $current = (Get-Process -Id $PID).Path
+    $shells = @($current)
+
+    if (Test-LoomBuildIsWindows) {
+        $other = 'pwsh'
+        if ($PSVersionTable.PSEdition -ieq 'Core') {
+            $other = 'powershell.exe'
+        }
+
+        $command = Get-Command $other -ErrorAction Ignore
+        if ($null -ne $command) {
+            $shells += $command.Source
+        }
+        else {
+            Write-Build Yellow "$($other) isn't installed, so only $($current) is checked."
+        }
+    }
+
+    return , $shells
+}
+
+function Invoke-LoomBuildShell($shell, $script) {
+    # runs the script in a new shell process, and returns its output as text (errors included) and its exit code
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($script))
+    $output = & $shell -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" }
+
+    return @{
+        Output   = @($output)
+        ExitCode = $LASTEXITCODE
+    }
+}
+
+function Get-LoomBuildShellName($shell) {
+    return [System.IO.Path]::GetFileNameWithoutExtension($shell)
+}
+
 function Get-LoomBuildPipPackageVersion($pip, $name) {
     # "Version: 9.7.7" - or nothing, if the package isn't installed
     $output = (& $pip[0] @($pip | Select-Object -Skip 1) show $name 2>$null) -join "`n"
@@ -193,24 +259,7 @@ function Get-LoomBuildPipPackageVersion($pip, $name) {
 
 # Synopsis: Install the expected version of Pester, if it is missing.
 task TestDeps {
-    if (Get-LoomBuildModuleInstalled 'Pester' $Versions.Pester) {
-        Write-Build Green "Pester $($Versions.Pester) is already installed."
-        return
-    }
-
-    Write-Build Yellow "Pester $($Versions.Pester) is missing, installing..."
-    $params = @{
-        Name               = 'Pester'
-        RequiredVersion    = $Versions.Pester
-        Scope              = 'CurrentUser'
-        Force              = $true
-        SkipPublisherCheck = $true
-        AllowClobber       = $true
-        AllowPrerelease    = $true
-        ErrorAction        = 'Stop'
-    }
-
-    Install-Module @params
+    Install-LoomBuildModule 'Pester' $Versions.Pester
 }
 
 # Synopsis: Run the Pester tests.
@@ -316,8 +365,9 @@ task DocsHelp DocsDeps, {
         assert ($content -notmatch '\{\{ (Fill|Insert|Add|Manually)') "Incomplete help in $($file.Name): check the function's comment-based help."
 
         [System.IO.File]::WriteAllText($file.FullName, $content, [System.Text.UTF8Encoding]::new($false))
-        Write-Build Green "Generated $($file.Name)"
     }
+
+    Write-Build Green "Generated $(@($files).Count) function pages in $($outputPath)"
 }
 
 # Synopsis: Build the documentation site with mkdocs.
@@ -378,6 +428,171 @@ task Deploy Package, {
     Write-Build Green "Publishing Loom $($manifest.ModuleVersion) to the PowerShell Gallery."
 
     Publish-Module -Path (Join-Path $BuildRoot 'Loom') -Repository 'PSGallery' -NuGetApiKey $ApiPassword -ErrorAction Stop
+}
+
+# Synopsis: Install the expected versions of Pester and PSScriptAnalyzer, if they are missing.
+task CheckDeps {
+    Install-LoomBuildModule 'Pester' $Versions.Pester
+    Install-LoomBuildModule 'PSScriptAnalyzer' $Versions.PSScriptAnalyzer
+}
+
+# Synopsis: Run every check, printing only a summary and any failures: tests and examples (in both PowerShell editions on Windows), PSScriptAnalyzer, line endings, and the docs build.
+task Check CheckDeps, DocsHelp, {
+    assert ($PSVersionTable.PSEdition -ieq 'Core') 'Run the Check task under pwsh, as the docs build needs PowerShell 7.'
+
+    # every check runs, and the task fails at the end if any of them failed
+    $failures = [System.Collections.Generic.List[string]]::new()
+    $shells = Get-LoomBuildShell
+
+    # the tests, in a new process per shell. Pester prints nothing; the script prints each failure, then a summary
+    $testScript = @'
+$ErrorActionPreference = 'Stop'
+if (!(Get-Module -Name Pester -ListAvailable | Where-Object { $_.Version -eq [version]'__PESTER__' })) {
+    Install-Module -Name Pester -RequiredVersion '__PESTER__' -Scope CurrentUser -Force -SkipPublisherCheck -AllowClobber -AllowPrerelease
+}
+
+Import-Module -Name Pester -RequiredVersion '__PESTER__' -Force
+$config = New-PesterConfiguration
+$config.Run.Path = '__TESTS__'
+$config.Run.PassThru = $true
+$config.Output.Verbosity = 'None'
+$result = Invoke-Pester -Configuration $config
+
+foreach ($test in $result.Failed) { "FAIL $($test.ExpandedPath): $($test.ErrorRecord[0].Exception.Message)" }
+foreach ($block in $result.FailedBlocks) { "FAIL block $($block.ExpandedPath): $($block.ErrorRecord[0].Exception.Message)" }
+foreach ($container in $result.FailedContainers) { "FAIL file $($container.Item): $($container.ErrorRecord[0].Exception.Message)" }
+
+"$($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped"
+exit ($result.FailedCount + $result.FailedBlocksCount + $result.FailedContainersCount)
+'@
+    $testScript = $testScript.Replace('__PESTER__', $Versions.Pester).Replace('__TESTS__', (Join-Path $BuildRoot 'tests').Replace("'", "''"))
+
+    foreach ($shell in $shells) {
+        $name = Get-LoomBuildShellName $shell
+        $result = Invoke-LoomBuildShell $shell $testScript
+        $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Tests ($($name)): $($_)" }
+
+        if ($result.ExitCode -ne 0) {
+            # no summary means the script itself failed, so show everything it printed
+            if (!($result.Output | Where-Object { $_ -like '* passed, * failed, * skipped' })) {
+                $result.Output | ForEach-Object { Write-Build Red "Tests ($($name)): $($_)" }
+            }
+
+            $failures.Add("Tests ($($name))")
+        }
+
+        Write-Build Green "Tests ($($name)): $(@($result.Output)[-1])"
+    }
+
+    # the examples, in a new process per shell. Each one's output is discarded, and any error it raises is a failure
+    $exampleScript = @'
+$failed = 0
+$examples = @(Get-ChildItem -Path '__EXAMPLES__' -Filter '*.ps1' | Sort-Object Name)
+foreach ($example in $examples) {
+    try {
+        $errors = @(& $example.FullName *>&1 | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+    }
+    catch {
+        $errors = @($_)
+    }
+
+    if ($errors.Count -gt 0) {
+        $failed++
+        "FAIL $($example.Name): $($errors[0])"
+    }
+}
+
+"$($examples.Count - $failed) of $($examples.Count) examples ran without errors"
+exit $failed
+'@
+    $exampleScript = $exampleScript.Replace('__EXAMPLES__', (Join-Path $BuildRoot 'examples').Replace("'", "''"))
+
+    foreach ($shell in $shells) {
+        $name = Get-LoomBuildShellName $shell
+        $result = Invoke-LoomBuildShell $shell $exampleScript
+        $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Examples ($($name)): $($_)" }
+
+        if ($result.ExitCode -ne 0) {
+            $failures.Add("Examples ($($name))")
+        }
+
+        Write-Build Green "Examples ($($name)): $(@($result.Output)[-1])"
+    }
+
+    # PSScriptAnalyzer, with the repository's settings
+    Import-Module -Name PSScriptAnalyzer -RequiredVersion $Versions.PSScriptAnalyzer -Force -ErrorAction Stop
+    $settings = Join-Path $BuildRoot 'PSScriptAnalyzerSettings.psd1'
+    $findings = @(foreach ($path in @('src', 'tests', '.build.ps1')) {
+            Invoke-ScriptAnalyzer -Path (Join-Path $BuildRoot $path) -Recurse -Settings $settings
+        })
+
+    foreach ($finding in $findings) {
+        Write-Build Red "Analyzer: $($finding.ScriptPath):$($finding.Line) $($finding.RuleName): $($finding.Message)"
+    }
+
+    if ($findings.Count -gt 0) {
+        $failures.Add('Analyzer')
+    }
+
+    Write-Build Green "Analyzer: $($findings.Count) finding(s)"
+
+    # line endings: every file git tracks, or would add, must be CRLF in the working tree (w/none is a file with no line breaks)
+    Push-Location $BuildRoot
+    try {
+        $badEndings = @(git ls-files --eol --cached --others --exclude-standard | Where-Object { $_ -match '\bw/(lf|mixed)\b' })
+    }
+    finally {
+        Pop-Location
+    }
+
+    foreach ($line in $badEndings) {
+        Write-Build Red "Line endings: $($line)"
+    }
+
+    if ($badEndings.Count -gt 0) {
+        $failures.Add('Line endings')
+    }
+
+    Write-Build Green "Line endings: $($badEndings.Count) file(s) not CRLF"
+
+    # the docs, built into a temporary folder that is removed afterwards. Only mkdocs' warnings and errors are shown
+    $sitePath = Join-Path ([System.IO.Path]::GetTempPath()) "loom-site-$([guid]::NewGuid().ToString('N'))"
+    try {
+        $output = @(mkdocs build --config-file (Join-Path $BuildRoot 'mkdocs.yml') --site-dir $sitePath 2>&1 | ForEach-Object { "$_" })
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        if (Test-Path -Path $sitePath) {
+            Remove-Item -Path $sitePath -Recurse -Force
+        }
+    }
+
+    $warnings = @($output | Where-Object { $_ -match '^\s*(WARNING|ERROR)\b' })
+    foreach ($warning in $warnings) {
+        Write-Build Red "Docs: $($warning.Trim())"
+    }
+
+    if (($exitCode -ne 0) -or ($warnings.Count -gt 0)) {
+        $failures.Add('Docs')
+    }
+
+    Write-Build Green "Docs: built with $($warnings.Count) warning(s)"
+
+    # DocsHelp may have regenerated function pages, which then need committing with the help change
+    Push-Location $BuildRoot
+    try {
+        $changedPages = @(git status --porcelain -- docs/Functions)
+    }
+    finally {
+        Pop-Location
+    }
+
+    if ($changedPages.Count -gt 0) {
+        Write-Build Yellow "Docs: $($changedPages.Count) function page(s) changed or added in docs/Functions, from the help."
+    }
+
+    assert ($failures.Count -eq 0) "Checks failed: $($failures -join ', ')"
+    Write-Build Green 'All checks passed.'
 }
 
 # Synopsis: Run the default tasks.

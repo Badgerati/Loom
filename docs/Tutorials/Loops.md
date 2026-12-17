@@ -1,11 +1,15 @@
 # Loops
 
-`foreach` and `where` run an expression for each item in a list. Inside it:
+`foreach` and `where` run an expression for each item in a list, and return the results. To repeat a section of the template instead, use the [@foreach and @while statements](Statements.md).
+
+Inside the expression:
 
 - `each:value` is the current item.
 - `each:index` is its position, starting at 0.
 
 Each item gets its own [variable scope](Variables.md#scopes), and in nested loops `each:value` and `each:index` are the innermost loop's.
+
+`foreach` only accepts an array, and throws for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).
 
 The examples use:
 
