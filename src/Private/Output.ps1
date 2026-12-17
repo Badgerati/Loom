@@ -1,3 +1,8 @@
+# Writing values as text. ConvertTo-LoomString writes dictionaries as compact JSON with ConvertTo-LoomJson, not
+# ConvertTo-Json, which differs in 5.1; an array holding a dictionary is one item per line. Compare characters by code
+# ([int]$char), not with string switch cases: PowerShell 7 compares strings by culture, where control characters are
+# all equal.
+
 function ConvertTo-LoomJson {
     param(
         [Parameter()]

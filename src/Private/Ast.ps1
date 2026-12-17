@@ -41,7 +41,12 @@ function Split-LoomExpression {
 
         # keep an empty final part, such as after a trailing separator, instead of ignoring it
         [switch]
-        $KeepEmpty
+        $KeepEmpty,
+
+        # return each part as @{ Value; Offset }, where Offset is the index of the trimmed part's first character in
+        # the expression - so statements can find their line number
+        [switch]
+        $WithOffset
     )
 
     # do nothing if no expression
@@ -52,13 +57,16 @@ function Split-LoomExpression {
     # split on the separator - such as "|" for pipelines, "," for arguments, or ";" for statements - but only at the
     # top level: never inside a string, or inside brackets - "()" for arguments, "[]" for arrays, or "<>" for
     # dictionaries
-    $parts = [System.Collections.Generic.List[string]]::new()
+    $parts = [System.Collections.Generic.List[object]]::new()
     $current = [System.Text.StringBuilder]::new()
+    $partStart = 0
 
     $depth = 0
     $quote = $null
 
-    foreach ($char in $Expression.ToCharArray()) {
+    for ($i = 0; $i -lt $Expression.Length; $i++) {
+        $char = $Expression[$i]
+
         # are we starting or ending a string?
         if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
@@ -78,8 +86,9 @@ function Split-LoomExpression {
                 $depth--
             }
             elseif (($char -eq $Separator) -and ($depth -eq 0)) {
-                $parts.Add($current.ToString().Trim())
+                $parts.Add((New-LoomExpressionPart -Value $current.ToString() -Start $partStart -WithOffset:$WithOffset))
                 $null = $current.Clear()
+                $partStart = $i + 1
                 continue
             }
         }
@@ -90,10 +99,36 @@ function Split-LoomExpression {
     # add the final part, unless it's empty - so a trailing separator is ignored
     $last = $current.ToString()
     if ($KeepEmpty -or ![string]::IsNullOrWhiteSpace($last)) {
-        $parts.Add($last.Trim())
+        $parts.Add((New-LoomExpressionPart -Value $last -Start $partStart -WithOffset:$WithOffset))
     }
 
     return $parts.ToArray()
+}
+
+function New-LoomExpressionPart {
+    param(
+        [Parameter()]
+        [string]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Start,
+
+        [switch]
+        $WithOffset
+    )
+
+    # a part of a split expression, trimmed - with its offset in the expression, if asked for
+    $trimmed = $Value.Trim()
+    if (!$WithOffset) {
+        return $trimmed
+    }
+
+    return @{
+        Value  = $trimmed
+        Offset = $Start + ($Value.Length - $Value.TrimStart().Length)
+    }
 }
 
 function Test-LoomQuoted {

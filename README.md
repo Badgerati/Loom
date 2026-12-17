@@ -13,7 +13,7 @@
 - [🙌 Contributing](#-contributing)
 - [📅 In Planning](#-in-planning)
 
-Loom is a cross-platform templating engine for PowerShell. Put expressions between `{{` and `}}` in any string or file, and Loom fills them in, using [variables](https://badgerati.github.io/Loom/Tutorials/Variables/), [pipelines of actions](https://badgerati.github.io/Loom/Tutorials/Template-Syntax/), [logic](https://badgerati.github.io/Loom/Tutorials/Logic/) and [loops](https://badgerati.github.io/Loom/Tutorials/Loops/). Templates can't run PowerShell code, only Loom's actions and any [custom actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/) you add.
+Loom is a cross-platform templating engine for PowerShell. Put expressions between `{{` and `}}` in any string or file, and Loom fills them in, using [variables](https://badgerati.github.io/Loom/Tutorials/Variables/), [pipelines of actions](https://badgerati.github.io/Loom/Tutorials/Template-Syntax/), [logic](https://badgerati.github.io/Loom/Tutorials/Logic/), [loops](https://badgerati.github.io/Loom/Tutorials/Loops/) and [control statements](https://badgerati.github.io/Loom/Tutorials/Statements/) like `@if` and `@foreach`. Templates can't run PowerShell code, only Loom's actions and any [custom actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/) you add.
 
 ```powershell
 $template = @'

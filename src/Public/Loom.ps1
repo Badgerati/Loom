@@ -8,6 +8,9 @@ is parsed into a pipeline of actions (for example "var:name | upper"), evaluated
 is converted to a string in the output. A block can hold several expressions separated by ";", and their results
 are joined with nothing between them.
 
+Control statements starting with "@" choose or repeat sections of the template: "@if", "@elseif" and "@else",
+"@foreach" and "@while", each block closed by "@end". The whole template is checked before anything is output.
+
 With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
 one "{{ }}" block.
 
@@ -58,6 +61,13 @@ error. The default is 5000. When a Context is supplied, the
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER MaxIterations
+The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
+the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
+loop that never ends, or nested loops, can't hang the caller. The default is 100000. When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
 .PARAMETER TrimMode
 How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
 text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
@@ -91,6 +101,9 @@ Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './ou
 
 .EXAMPLE
 Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
+
+.EXAMPLE
+'{{ @foreach var:items }}- {{ each:value }}{{ @end }}' | Invoke-Loom -Variables @{ items = @('a', 'b') }
 
 .EXAMPLE
 Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
@@ -145,6 +158,11 @@ function Invoke-Loom {
         $MaxRangeSize = 5000,
 
         [Parameter()]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]
+        $MaxIterations = 100000,
+
+        [Parameter()]
         [ValidateSet('All', 'Line', 'Space')]
         [string]
         $TrimMode = 'All',
@@ -183,7 +201,7 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -TrimMode $TrimMode -IncludePath $IncludePath
+        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -IncludePath $IncludePath
     }
     else {
         foreach ($key in $Variables.Keys) {
@@ -216,6 +234,10 @@ function Invoke-Loom {
             $Context.Defaults.MaxRangeSize = $MaxRangeSize
         }
 
+        if ($PSBoundParameters.ContainsKey('MaxIterations')) {
+            $Context.Defaults.MaxIterations = $MaxIterations
+        }
+
         if ($PSBoundParameters.ContainsKey('TrimMode')) {
             $Context.Defaults.TrimMode = $TrimMode
         }
@@ -234,13 +256,15 @@ function Invoke-Loom {
         }
     }
 
-    # each call has its own variable scopes and includes, which start from the template's folder when it's a file
+    # each call has its own variable scopes, loop budget and includes, which start from the template's folder when
+    # it's a file
     $Context.Scopes = [System.Collections.Generic.List[hashtable]]::new()
+    $Context.Iterations = 0
     $Context.Includes = New-LoomIncludeState -Context $Context -TemplatePath $templatePath
 
-    # tokenise and render the template - trim markers are applied while tokenising
-    $tokens = Get-LoomTemplateToken -Template $Template -TrimMode $Context.Defaults.TrimMode -AsScript:$AsScript
-    $output = Invoke-LoomTemplate -Tokens $tokens -Context $Context
+    # parse the whole template, then render it - trim markers are applied while tokenising
+    $nodes = Get-LoomTemplateNode -Template $Template -Context $Context -AsScript:$AsScript
+    $output = Invoke-LoomTemplate -Nodes $nodes -Context $Context
 
     # if we have an output file, write to it
     if ($OutFile) {
@@ -284,6 +308,11 @@ The maximum length, in characters, of a string built by actions such as "string:
 .PARAMETER MaxRangeSize
 The maximum number of items in a range built by "int:range" or "double:range". A range with more items throws an
 error. The default is 5000.
+
+.PARAMETER MaxIterations
+The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
+the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
+loop that never ends, or nested loops, can't hang the caller. The default is 100000.
 
 .PARAMETER TrimMode
 How much whitespace the trim markers remove: "{{-" trims the template text before an expression, and "-}}" the
@@ -333,6 +362,11 @@ function New-LoomContext {
         $MaxRangeSize = 5000,
 
         [Parameter()]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]
+        $MaxIterations = 100000,
+
+        [Parameter()]
         [ValidateSet('All', 'Line', 'Space')]
         [string]
         $TrimMode = 'All',
@@ -363,6 +397,7 @@ function New-LoomContext {
             RegexTimeout    = $RegexTimeout
             MaxStringLength = $MaxStringLength
             MaxRangeSize    = $MaxRangeSize
+            MaxIterations   = $MaxIterations
             TrimMode        = $TrimMode
             IncludePath     = (Resolve-LoomIncludeFolder -Path $IncludePath)
         }

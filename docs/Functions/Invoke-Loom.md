@@ -9,7 +9,7 @@ Expands a Loom template.
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
+ [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
  [<CommonParameters>]
 ```
 
@@ -17,7 +17,7 @@ Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] 
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
+ [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
  [<CommonParameters>]
 ```
 
@@ -29,6 +29,10 @@ is parsed into a pipeline of actions (for example "var:name | upper"), evaluated
 is converted to a string in the output.
 A block can hold several expressions separated by ";", and their results
 are joined with nothing between them.
+
+Control statements starting with "@" choose or repeat sections of the template: "@if", "@elseif" and "@else",
+"@foreach" and "@while", each block closed by "@end".
+The whole template is checked before anything is output.
 
 With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
 one "{{ }}" block.
@@ -61,6 +65,11 @@ Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 ```
 
 ### EXAMPLE 6
+```powershell
+'{{ @foreach var:items }}- {{ each:value }}{{ @end }}' | Invoke-Loom -Variables @{ items = @('a', 'b') }
+```
+
+### EXAMPLE 7
 ```powershell
 Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
 ```
@@ -251,6 +260,28 @@ Aliases:
 Required: False
 Position: Named
 Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxIterations
+The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
+the "foreach" and "where" actions, including in included templates.
+A template that runs more throws an error, so a
+loop that never ends, or nested loops, can't hang the caller.
+The default is 100000.
+When a Context is supplied, the
+context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
+itself is not changed.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 100000
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

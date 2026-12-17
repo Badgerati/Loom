@@ -1,0 +1,3 @@
+line 1
+{{ @if true }}
+line 3

@@ -237,6 +237,30 @@ function Assert-LoomSizeLimit {
     }
 }
 
+function Add-LoomIteration {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context
+    )
+
+    # counts one more loop pass, and throws past Defaults.MaxIterations. it's one budget for every loop in a call -
+    # statements and actions - so nested loops can't multiply past it. Invoke-Loom resets it for each call
+    $max = $Context.Defaults.MaxIterations
+    if ($null -eq $max) {
+        $max = 100000
+    }
+
+    if ($null -eq $Context.Iterations) {
+        $Context.Iterations = 0
+    }
+
+    $Context.Iterations++
+    if ($Context.Iterations -gt $max) {
+        throw "The template ran more than $($max) loop iterations (MaxIterations)."
+    }
+}
+
 function Get-LoomInnerException {
     param(
         [Parameter()]
