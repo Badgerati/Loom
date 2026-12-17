@@ -9,7 +9,7 @@ Inside the expression:
 
 Each item gets its own [variable scope](Variables.md#scopes), and in nested loops `each:value` and `each:index` are the innermost loop's.
 
-`foreach` only accepts an array, and throws for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).
+`foreach` and `where` only accept an array, and throw for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).
 
 The examples use:
 

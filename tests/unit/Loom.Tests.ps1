@@ -1299,8 +1299,9 @@ Describe 'Invoke-Loom' {
             { Invoke-Loom -Template "{{ @foreach $Value }}x{{ @end }}" } | Should-Throw -ExceptionMessage "The '@foreach' statement on line 1 must loop over an ``[array``], but got ``[$Type``]."
         }
 
-        It 'throws when the foreach action is given a value that is not an array' {
-            { Invoke-Loom -Template '{{ "abc" | foreach(each:value) }}' } | Should-Throw -ExceptionMessage "The 'loom:foreach' action value must be ``[array``], but got ``[string``]."
+        It 'throws when the <_> action is given a value that is not an array' -ForEach @('foreach', 'where') {
+            { Invoke-Loom -Template "{{ 'abc' | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'loom:$($_)' action value must be ``[array``], but got ``[string``]."
+            { Invoke-Loom -Template "{{ null | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'loom:$($_)' action value*"
         }
 
         It 'removes a variable created in a @foreach item once the item ends' {

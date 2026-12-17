@@ -139,7 +139,7 @@ function Register-LoomActionLoomFilter {
         return , $results.ToArray()
     }
 
-    Register-LoomAction @Parameters -Name 'where' -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
+    Register-LoomAction @Parameters -Name 'where' -ValueType (New-LoomArgumentType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
