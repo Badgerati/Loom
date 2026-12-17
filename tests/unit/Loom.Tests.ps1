@@ -1091,6 +1091,90 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Switch' {
+        It 'returns the matching case' {
+            Invoke-Loom -Template '{{ var:env | switch(<dev: "Development", prod: "Production">) }}' -Variables @{ env = 'prod' } | Should-BeString -CaseSensitive 'Production'
+        }
+
+        It 'matches keys ignoring case' {
+            Invoke-Loom -Template '{{ var:env | switch(<dev: "Development", prod: "Production">) }}' -Variables @{ env = 'PROD' } | Should-BeString -CaseSensitive 'Production'
+        }
+
+        It 'matches a quoted key' {
+            Invoke-Loom -Template '{{ var:env | switch(<"Dev Box": "box">) }}' -Variables @{ env = 'dev box' } | Should-BeString -CaseSensitive 'box'
+        }
+
+        It 'returns the default when no case matches' {
+            Invoke-Loom -Template '{{ var:env | switch(<dev: 1>, "other") }}' -Variables @{ env = 'qa' } | Should-BeString -CaseSensitive 'other'
+        }
+
+        It 'returns the default for a null value' {
+            Invoke-Loom -Template '{{ var:missing | switch(<dev: 1>, "none") }}' | Should-BeString -CaseSensitive 'none'
+        }
+
+        It 'only evaluates the matching case of a dictionary literal' {
+            Invoke-Loom -Template '{{ var:env | switch(<dev: throw("not dev"), prod: "Production", qa: throw("not qa")>, throw("not default")) }}' -Variables @{ env = 'prod' } | Should-BeString -CaseSensitive 'Production'
+        }
+
+        It 'only evaluates the default when no case matches' {
+            Invoke-Loom -Template '{{ var:env | switch(<dev: throw("not dev")>, "fallback") }}' -Variables @{ env = 'qa' } | Should-BeString -CaseSensitive 'fallback'
+        }
+
+        It 'throws through the default, such as with throw' {
+            { Invoke-Loom -Template '{{ var:env | switch(<dev: 1>, throw("unknown env")) }}' -Variables @{ env = 'qa' } } | Should-Throw -ExceptionMessage 'unknown env'
+        }
+
+        It 'returns a case of any type' {
+            Invoke-Loom -Template '{{ var:env | switch(<list: ["a"]>) | is:array }}' -Variables @{ env = 'list' } | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ var:env | switch(<n: 2>) | int:add(1) }}' -Variables @{ env = 'n' } | Should-BeString -CaseSensitive '3'
+        }
+
+        It 'uses the loop values in a case' {
+            Invoke-Loom -Template '{{ ["a", "b", "c"] | foreach(each:value | switch(<a: "first", b: each:index | as:string>, "?")) | join(",") }}' | Should-BeString -CaseSensitive 'first,1,?'
+        }
+
+        It 'works without a pipe' {
+            Invoke-Loom -Template '{{ switch(var:env, <dev: "D">, "x") }}' -Variables @{ env = 'dev' } | Should-BeString -CaseSensitive 'D'
+        }
+
+        It 'uses a dictionary from a variable' {
+            Invoke-Loom -Template '{{ var:env | switch(var:cases, "none") }}' -Variables @{ env = 'B'; cases = @{ a = 1; b = 2 } } | Should-BeString -CaseSensitive '2'
+            Invoke-Loom -Template '{{ var:env | switch(var:cases, "none") }}' -Variables @{ env = 'z'; cases = @{ a = 1 } } | Should-BeString -CaseSensitive 'none'
+        }
+
+        It 'throws when no case matches and there is no default' {
+            { Invoke-Loom -Template '{{ var:env | switch(<dev: 1>) }}' -Variables @{ env = 'qa' } } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for 'qa', and no default."
+            { Invoke-Loom -Template '{{ var:missing | switch(<dev: 1>) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for a null value, and no default."
+        }
+
+        It "doesn't use the LoomTemplateThrow error ID when no case matches" {
+            try {
+                Invoke-Loom -Template '{{ "qa" | switch(<dev: 1>) }}' | Out-Null
+                throw 'The template did not throw.'
+            }
+            catch {
+                $_.FullyQualifiedErrorId | Should-NotBe 'LoomTemplateThrow'
+            }
+        }
+
+        It 'throws for a value that is not a string' {
+            { Invoke-Loom -Template '{{ 1 | switch(<"1": "one">) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action value must be ``[string``], but got ``[int``]."
+        }
+
+        It 'throws for cases that are not a dictionary' {
+            { Invoke-Loom -Template '{{ "a" | switch("nope") }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action argument 1 must be ``[dict``], but got ``[string``]."
+        }
+
+        It 'throws for a duplicate case' {
+            { Invoke-Loom -Template '{{ "a" | switch(<a: 1, A: 2>) }}' } | Should-Throw -ExceptionMessage "Dictionary item 2 has a duplicate key: 'A'."
+        }
+
+        It 'throws for no or too many arguments' {
+            { Invoke-Loom -Template '{{ "a" | switch }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action requires 1 to 2 arguments, but got 0."
+            { Invoke-Loom -Template '{{ "a" | switch(<a: 1>, 2, 3) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action requires 1 to 2 arguments, but got 3."
+        }
+    }
+
     Context 'Throw and assert' {
         BeforeAll {
             # the error record of a template's own error, from throw or assert

@@ -194,6 +194,52 @@ function Register-LoomActionLoomFilter {
         return $false
     }
 
+    # the value of the case whose key matches the string value, ignoring case - else the default, or an error. both
+    # arguments are lazy: for a dictionary literal, only the matching case's value is evaluated, and the default only
+    # when nothing matches. any other dictionary, such as var:cases, is evaluated as a whole first
+    Register-LoomAction @Parameters -Name 'switch' -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -MinArguments 1 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
+        # the argument's pipeline stages - a single stage may not be in an array
+        $stages = @($Loom.Arguments[0].Ast)
+
+        if (($stages.Count -eq 1) -and ($stages[0].Type -ieq 'Dictionary')) {
+            # a dictionary literal: evaluate only the matching case
+            if ($null -ne $Loom.Value) {
+                foreach ($item in $stages[0].Items) {
+                    if ([string]::Equals($item.Key, $Loom.Value, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $result = Invoke-LoomAst -Ast $item.Ast -Context $Loom.Context -Metadata $Loom.Metadata
+                        return , $result
+                    }
+                }
+            }
+        }
+        else {
+            # any other expression has to be evaluated to find its keys
+            $cases = Invoke-LoomArgument -Loom $Loom -Index 0
+            if ($cases -isnot [System.Collections.IDictionary]) {
+                throw "The 'loom:switch' action argument 1 must be [dict], but got [$(Get-LoomTypeName -Value $cases)]."
+            }
+
+            if ($null -ne $Loom.Value) {
+                foreach ($key in $cases.Keys) {
+                    if ([string]::Equals([string]$key, $Loom.Value, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        return , $cases[$key]
+                    }
+                }
+            }
+        }
+
+        # no case matched
+        if ($Loom.Arguments.Count -ge 2) {
+            return Invoke-LoomArgument -Loom $Loom -Index 1
+        }
+
+        if ($null -eq $Loom.Value) {
+            throw "The 'loom:switch' action has no case for a null value, and no default."
+        }
+
+        throw "The 'loom:switch' action has no case for '$($Loom.Value)', and no default."
+    }
+
     # ends the template with the message as an error, unless the value is true - and outputs nothing when it is
     Register-LoomAction @Parameters -Name 'assert' -ValueType (New-LoomArgumentType -Type ([bool]) -AllowNull) -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
         if ($Loom.Value -ne $true) {

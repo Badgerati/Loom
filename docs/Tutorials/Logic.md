@@ -54,6 +54,34 @@ Nest them for more than two choices:
 # some
 ```
 
+## Switch
+
+`switch(cases, default)` picks a case by the piped string, from a [dictionary](Template-Syntax.md#dictionaries) of cases. Keys match ignoring case, and only the chosen case is evaluated:
+
+```powershell
+'{{ var:env | switch(<dev: "Development", prod: "Production">, "Unknown") }}' | Invoke-Loom -Variables @{ env = 'PROD' }
+# Production
+```
+
+The default is optional, and only evaluated when no case matches. Without one, a missing case throws an error:
+
+```powershell
+'{{ var:env | switch(<dev: "Development", prod: "Production">) }}' | Invoke-Loom -Variables @{ env = 'qa' }
+# The 'loom:switch' action has no case for 'qa', and no default.
+```
+
+Use [throw](#errors) as the default for your own error:
+
+```powershell
+'{{ var:env | switch(<dev: "Development", prod: "Production">, throw("env must be dev or prod")) }}' |
+    Invoke-Loom -Variables @{ env = 'qa' }
+# env must be dev or prod
+```
+
+- The value must be a string, so convert others first: `var:code | as:string | switch(<"200": "OK", "404": "Not Found">, "Error")`.
+- A `null` value matches no case, so it gets the default.
+- The cases can come from a variable holding a hashtable, like `switch(var:names, "Unknown")`. Its values are all evaluated already, so only a dictionary written in the template is lazy.
+
 ## Missing Values
 
 | Action | Description |
