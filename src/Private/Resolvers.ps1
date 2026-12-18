@@ -436,6 +436,10 @@ function Invoke-LoomResolverAction {
             if ($first.Evaluated) {
                 $Value = $first.Value
             }
+            # default and coalesce accept a variable that doesn't exist, as null
+            elseif (($Namespace -ieq 'loom') -and (@('default', 'coalesce') -contains $Name) -and (Test-LoomMissingVariable -Ast $first.Ast -Context $Context)) {
+                $Value = $null
+            }
             else {
                 $Value = Invoke-LoomAst -Ast $first.Ast -Context $Context -Metadata $Metadata
             }

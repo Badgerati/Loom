@@ -9,16 +9,16 @@ Expands a Loom template.
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
- [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-MissingVariable <String>]
+ [-IncludePath <String[]>] [-AsScript] [<CommonParameters>]
 ```
 
 ### File
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
  [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-IncludePath <String[]>] [-AsScript]
- [<CommonParameters>]
+ [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-MissingVariable <String>]
+ [-IncludePath <String[]>] [-AsScript] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -309,6 +309,28 @@ Aliases:
 Required: False
 Position: Named
 Default value: All
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MissingVariable
+What happens when the template reads a variable that doesn't exist, with "var:name" or "vars(\['name'\])".
+"Error"
+throws an error, and "Null" uses null.
+The default is "Error".
+With either, "default" and "coalesce" accept a missing
+variable, and "hasvar" checks for one.
+When a Context is supplied, the value overrides the
+context's setting for this call only; the context itself is not changed.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Error
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

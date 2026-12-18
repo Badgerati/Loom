@@ -15,7 +15,8 @@ Gets the value of a variable, as "var:name" does in a template.
 Loops such as "foreach" open a new scope for each
 item, so the variable is looked for in the innermost scope first, then each outer scope, and then the context's own
 variables.
-Returns $null when the variable doesn't exist.
+Returns $null when the variable doesn't exist, unlike "var:name", which throws; use Test-LoomVariable to
+check for it.
 Inside an included template, only its own variables are found.
 
 Use this in custom actions rather than reading $Loom.Context.Variables directly, which only holds the outermost

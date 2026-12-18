@@ -61,7 +61,7 @@ Anything else throws, even through `..`:
 
 ```powershell
 # templates/escape.txt: {{ template:include("../shared/legal.txt", vars(["company"])) }}
-Invoke-Loom -Path ./templates/escape.txt
+Invoke-Loom -Path ./templates/escape.txt -Variables @{ company = 'Acme' }
 # The template '...\shared\legal.txt' can't be included: it's outside the include folders.
 ```
 
@@ -112,14 +112,16 @@ To pass on existing variables under the same names, use [vars](Variables.md#all-
 
 - Loop values, `each:value` and `each:index`, are never shared, so pass them by name.
 - A template that includes others has to pass on any variables they need.
-- A variable that wasn't passed is `null`, like any missing variable. Check for required ones with [assert](Logic.md#errors):
+- A variable that wasn't passed throws when it's read, like any [missing variable](Variables.md#missing-variables). Use `default` in the included template for an optional one:
 
 ```powershell
-# templates/badge.txt: {{ var:label | isnull | not | assert("badge.txt needs a label") }}[{{ var:label }}]
+# templates/badge.txt: [{{ var:label }}{{ var:suffix | default("") }}]
 # templates/page.txt: {{ template:include("badge.txt") }}
 Invoke-Loom -Path ./templates/page.txt -Variables @{ label = 'new' }
-# badge.txt needs a label
+# Variable 'label' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it.
 ```
+
+To pass on a variable that might not exist, give it a fallback: `<label: var:label | default(null)>`.
 
 ## Errors
 

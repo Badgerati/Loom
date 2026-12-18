@@ -45,7 +45,7 @@ $template | Invoke-Loom -Variables @{ env = 'test' }
 # level: info
 ```
 
-- A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `False`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values.
+- A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `False`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values. To check whether a variable exists, use [hasvar](Variables.md#missing-variables).
 - Use `@elseif`, not `@else if`.
 - Variables set inside an `@if` section are kept after it.
 
@@ -93,7 +93,7 @@ $template | Invoke-Loom -Variables @{ n = 1 }
 # 64
 ```
 
-- `each:index` is the pass number, starting at 0.
+- `each:index` is the pass number, starting at 0. There's no item, so `each:value` throws.
 - Each pass gets its own variable scope, like `@foreach`, so update a variable that already exists, as `n` above.
 
 ## Lines and Whitespace

@@ -34,11 +34,42 @@ Names can have letters, digits and `_`, and ignore case. Any other name throws w
 
 ## Missing Variables
 
-A missing variable is `$null`, and outputs nothing. Use `default` for a fallback:
+Reading a variable that doesn't exist throws, so a typo can't go unnoticed. Use `default` for a fallback:
 
 ```powershell
+'{{ var:missing }}' | Invoke-Loom
+# Variable 'missing' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it.
+
 '{{ var:missing | default("fallback") }}' | Invoke-Loom
 # fallback
+```
+
+`default` and [coalesce](Logic.md#missing-values) are the only actions that accept a missing variable, and it has to be given to them directly:
+
+| Expression | Result |
+|---|---|
+| `var:missing | default("x")`, `default(var:missing, "x")` | `x` |
+| `coalesce(var:missing, var:other, "x")` | `x` |
+| `var:missing | default(null)` | `null`, for an optional variable |
+| `var:missing | upper | default("x")` | Throws |
+| `var:missing | isnull` | Throws |
+
+`hasvar` checks whether a variable exists:
+
+```powershell
+'Hi{{ @if hasvar("name") }} {{ var:name }}{{ @end }}!' | Invoke-Loom -Variables @{ name = 'John' }
+# Hi John!
+```
+
+- A variable set to `$null` exists: `hasvar` is `True`, and reading it gives `null`.
+- Only what runs can throw, so a missing variable in an `@if` branch that isn't taken is fine.
+- A variable blocked by the [access rules](Security.md#variables) always throws, even with `default` or `hasvar`.
+
+To use `null` for missing variables instead, set `-MissingVariable` on [Invoke-Loom](../Functions/Invoke-Loom.md) or [New-LoomContext](../Functions/New-LoomContext.md). Templates can't change it:
+
+```powershell
+'[{{ var:missing }}]' | Invoke-Loom -MissingVariable Null
+# []
 ```
 
 ## All Variables
@@ -64,12 +95,12 @@ It's useful for debugging, for passing variables to an [included template](Inclu
 
 - The dictionary is a copy, so setting a variable later doesn't change it.
 - It includes variables set by the template, from every [scope](#scopes).
-- A named variable that doesn't exist is `null`.
+- A named variable that doesn't exist throws, like `var:name`.
 - Variables blocked by the [access rules](Security.md#variables) are left out, or throw when asked for by name.
 
 ## Environment Variables
 
-Read them with `env:<name>`. Unset or empty ones are `$null`:
+Read them with `env:<name>`. Unset or empty ones are `$null`, rather than an error:
 
 ```powershell
 $env:APP_HOME = '/opt/app'
@@ -100,9 +131,9 @@ Setting a variable never changes the hashtable passed to `-Variables`.
 Each item of a loop, such as `foreach` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
 
 ```powershell
-'{{ var:tags | foreach(each:value | upper | var("tag", true)) | join(", ") }} [{{ var:tag }}]' |
+'{{ var:tags | foreach(each:value | upper | var("tag", true)) | join(", ") }} [{{ hasvar("tag") }}]' |
     Invoke-Loom -Variables @{ tags = @('web', 'api') }
-# WEB, API []
+# WEB, API [False]
 ```
 
 A variable that already exists outside the loop is updated instead, so totals and counters work:

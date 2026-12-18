@@ -8,7 +8,8 @@ Creates a new Loom context.
 ```powershell
 New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
  [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-MaxIterations] <Int32>]
- [[-TrimMode] <String>] [[-IncludePath] <String[]>] [<CommonParameters>]
+ [[-TrimMode] <String>] [[-MissingVariable] <String>] [[-IncludePath] <String[]>]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -175,6 +176,26 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -MissingVariable
+What happens when the template reads a variable that doesn't exist, with "var:name" or "vars(\['name'\])".
+"Error"
+throws an error, and "Null" uses null.
+The default is "Error".
+With either, "default" and "coalesce" accept a missing
+variable, and "hasvar" checks for one.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 9
+Default value: Error
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -IncludePath
 Extra folders that "template:include" can include templates from, along with their sub-folders.
 Relative folders are
@@ -188,7 +209,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 9
+Position: 10
 Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False

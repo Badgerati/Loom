@@ -112,3 +112,4 @@ nav:
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
       - Set-LoomVariable: Functions/Set-LoomVariable.md
+      - Test-LoomVariable: Functions/Test-LoomVariable.md
