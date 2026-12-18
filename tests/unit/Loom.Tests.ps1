@@ -231,14 +231,12 @@ Describe 'Invoke-Loom' {
             @{ Name = 'letters and digits'; Key = 'abc123' }
             @{ Name = 'a leading digit'; Key = '9lives' }
             @{ Name = 'an underscore'; Key = '_private' }
-            @{ Name = 'a dash'; Key = 'last-name' }
-            @{ Name = 'a dot'; Key = 'first.name' }
         ) {
             Invoke-Loom -Template "{{ <$($Key): 1> }}" | Should-BeString -CaseSensitive "{`"$($Key)`":1}"
         }
 
         It 'allows any key in quotes' {
-            Invoke-Loom -Template '{{ <"first name": 1, ''a:b'': 2> }}' | Should-BeString -CaseSensitive '{"first name":1,"a:b":2}'
+            Invoke-Loom -Template '{{ <"first name": 1, ''a:b'': 2, "last-name": 3, "x.y": 4> }}' | Should-BeString -CaseSensitive '{"first name":1,"a:b":2,"last-name":3,"x.y":4}'
         }
 
         It 'ignores a trailing comma' {
@@ -257,7 +255,9 @@ Describe 'Invoke-Loom' {
             @{ Name = 'an empty entry'; Template = '{{ <a: 1,, b: 2> }}'; Message = 'Dictionary item 2 is empty. Remove the extra comma.' }
             @{ Name = 'a duplicate key'; Template = '{{ <a: 1, b: 2, a: 3> }}'; Message = "Dictionary item 3 has a duplicate key: 'a'." }
             @{ Name = 'a duplicate key in another case'; Template = '{{ <a: 1, A: 2> }}'; Message = "Dictionary item 2 has a duplicate key: 'A'." }
-            @{ Name = 'a bare key with a space'; Template = '{{ <first name: 1> }}'; Message = "Dictionary item 1 has an invalid key: 'first name'. Keys without quotes can only have letters, digits, '_', '-' and '.'; put any other key in quotes." }
+            @{ Name = 'a bare key with a space'; Template = '{{ <first name: 1> }}'; Message = "Dictionary item 1 has an invalid key: 'first name'. Keys without quotes can only have letters, digits and '_'; put any other key in quotes." }
+            @{ Name = 'a bare key with a dash'; Template = '{{ <first-name: 1> }}'; Message = "Dictionary item 1 has an invalid key: 'first-name'.*" }
+            @{ Name = 'a bare key with a dot'; Template = '{{ <a.b: 1> }}'; Message = "Dictionary item 1 has an invalid key: 'a.b'.*" }
             @{ Name = 'a bare key with a bracket'; Template = '{{ <a(b): 1> }}'; Message = "Dictionary item 1 has an invalid key: 'a(b)'.*" }
             @{ Name = 'a piped value'; Template = '{{ "x" | <a: 1> }}'; Message = 'Cannot provide a value to a dictionary literal.' }
         ) {
@@ -423,6 +423,54 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Variable names' {
+        It 'allows letters, digits and underscores' {
+            $accented = "caf$([char]0xE9)"
+            $variables = @{ first_name = 'a'; '1st' = 'b'; 2 = 'c'; $accented = 'd' }
+            Invoke-Loom -Template "{{ var:first_name; var:1st; var:2; var:$accented }}" -Variables $variables | Should-BeString -CaseSensitive 'abcd'
+        }
+
+        It 'throws for the name <Name>, wherever it is created' -ForEach @(
+            @{ Name = 'first-name' }
+            @{ Name = 'a.b' }
+            @{ Name = 'first name' }
+            @{ Name = 'a:b' }
+            @{ Name = "a`n" }
+        ) {
+            $message = "Invalid variable name: '$Name'. Names can only have letters, digits and '_'."
+            $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'include/empty.txt')).Replace('\', '/')
+
+            { Invoke-Loom -Template 'x' -Variables @{ $Name = 1 } } | Should-Throw -ExceptionMessage $message
+            { New-LoomContext -Variables @{ $Name = 1 } } | Should-Throw -ExceptionMessage $message
+            { Invoke-Loom -Template '{{ 1 | var(var:n) }}' -Variables @{ n = $Name } } | Should-Throw -ExceptionMessage $message
+            { Invoke-Loom -Template '{{ vars([var:n]) }}' -Variables @{ n = $Name } } | Should-Throw -ExceptionMessage $message
+            { Invoke-Loom -Template '{{ template:include(var:p, var:v) }}' -IncludePath (Join-Path $fixtures 'include') -Variables @{ p = $path; v = @{ $Name = 1 } } } | Should-Throw -ExceptionMessage $message
+        }
+
+        It 'leaves a supplied context untouched when a name is invalid' {
+            $context = New-LoomContext
+            { Invoke-Loom -Template 'x' -Context $context -Variables @{ a = 1; 'b-c' = 2 } } | Should-Throw
+            $context.Variables.Count | Should-Be 0
+        }
+    }
+
+    Context 'Supplied variables' {
+        It "doesn't change the supplied hashtable" {
+            $variables = @{ a = 1 }
+            Invoke-Loom -Template '{{ 2 | var("a"); 3 | var("b"); var:a; var:b }}' -Variables $variables | Should-BeString -CaseSensitive '23'
+            $variables.Count | Should-Be 1
+            $variables.a | Should-Be 1
+        }
+
+        It "doesn't change a hashtable supplied to New-LoomContext, but keeps variables in the context" {
+            $variables = @{ a = 1 }
+            $context = New-LoomContext -Variables $variables
+            $null = Invoke-Loom -Template '{{ 2 | var("a") }}' -Context $context
+            Invoke-Loom -Template '{{ var:a }}' -Context $context | Should-BeString -CaseSensitive '2'
+            $variables.a | Should-Be 1
+        }
+    }
+
     Context 'Scopes' {
         It 'removes a variable created inside foreach once the loop ends' {
             Invoke-Loom -Template '[{{ ["a", "b"] | foreach(each:value | var("last")); var:last }}]' | Should-BeString -CaseSensitive '[]'
@@ -470,6 +518,77 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Vars' {
+        It 'returns every variable, sorted by name' {
+            Invoke-Loom -Template '{{ 3 | var("c"); vars }}' -Variables @{ b = 'two'; A = 1; n = $null } | Should-BeString -CaseSensitive '{"A":1,"b":"two","c":3,"n":null}'
+        }
+
+        It 'returns an empty dictionary when there are no variables' {
+            Invoke-Loom -Template '{{ vars }}{{ vars() }}' | Should-BeString -CaseSensitive '{}{}'
+        }
+
+        It 'merges the scopes, with the innermost winning' {
+            # a loop can't hide an outer variable from a template, so check the scopes directly
+            $context = New-LoomContext -Variables @{ x = 'outer'; y = 1 }
+            $context.Scopes.Add(@{ X = 'middle' })
+            $context.Scopes.Add(@{ x = 'inner'; z = 2 })
+            & (Get-Module Loom) { param($c) ConvertTo-LoomString -Value (Get-LoomVisibleVariable -Context $c) } $context | Should-BeString '{"x":"inner","y":1,"z":2}'
+        }
+
+        It "includes a loop's variables only inside the loop" {
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ each:value | var("i"); vars }}{{ @end }}{{ vars }}' -Variables @{ a = 0 } | Should-BeString -CaseSensitive '{"a":0,"i":1}{"a":0,"i":2}{"a":0}'
+        }
+
+        It 'returns a copy, which later changes do not affect' {
+            Invoke-Loom -Template '{{ vars | var("all"); 2 | var("a"); var:all }}' -Variables @{ a = 1 } | Should-BeString -CaseSensitive '{"a":1}'
+        }
+
+        It 'returns only the named variables, in the order given' {
+            Invoke-Loom -Template '{{ vars(["c", "a", "missing", "A"]) }}' -Variables @{ a = 1; b = 2; c = 3 } | Should-BeString -CaseSensitive '{"c":3,"a":1,"missing":null}'
+        }
+
+        It 'takes the names from a pipeline or a variable' {
+            Invoke-Loom -Template '{{ var:names | vars }}{{ vars(var:names) }}' -Variables @{ names = @('a'); a = 1 } | Should-BeString -CaseSensitive '{"a":1}{"a":1}'
+        }
+
+        It 'returns an empty dictionary for no names' {
+            Invoke-Loom -Template '{{ vars([]) }}' -Variables @{ a = 1 } | Should-BeString -CaseSensitive '{}'
+        }
+
+        It 'keeps arrays as they are' {
+            Invoke-Loom -Template '{{ vars }}{{ vars(["one"]) }}' -Variables @{ one = @('x') } | Should-BeString -CaseSensitive '{"one":["x"]}{"one":["x"]}'
+        }
+
+        It 'throws for names that are not an array' {
+            { Invoke-Loom -Template '{{ vars("a") }}' } | Should-Throw -ExceptionMessage "The 'loom:vars' action argument 1 must be ``[array``], but got ``[string``]."
+        }
+
+        It 'throws for an item that is not a name' -ForEach @(
+            @{ Names = '[1]' }
+            @{ Names = '[""]' }
+        ) {
+            { Invoke-Loom -Template "{{ vars($Names) }}" } | Should-Throw -ExceptionMessage "The 'loom:vars' action argument 1 must be an array of variable names, but item 1 isn't a name."
+        }
+
+        It 'leaves out variables the access rules block' {
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name '*secret*' -PassThru
+            Invoke-Loom -Template '{{ vars }}' -Context $context -Variables @{ a = 1; mySecret = 'x' } | Should-BeString -CaseSensitive '{"a":1}'
+        }
+
+        It 'throws when a named variable is blocked' {
+            $context = New-LoomContext | Approve-LoomAction -Namespace 'var' -Name 'a' -PassThru
+            { Invoke-Loom -Template '{{ vars(["a", "b"]) }}' -Context $context -Variables @{ a = 1; b = 2 } } | Should-Throw -ExceptionMessage "Access to 'var:b' is not allowed."
+        }
+
+        It 'throws when the whole var namespace is blocked' -ForEach @(
+            @{ Template = '{{ vars }}' }
+            @{ Template = '{{ vars(["a"]) }}' }
+        ) {
+            $context = New-LoomContext | Deny-LoomNamespace -Namespace 'var' -PassThru
+            { Invoke-Loom -Template $Template -Context $context -Variables @{ a = 1 } } | Should-Throw -ExceptionMessage "Access to 'var:`*' is not allowed."
+        }
+    }
+
     Context 'Includes' {
         BeforeAll {
             $include = Join-Path $fixtures 'include'
@@ -506,7 +625,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'renders a .loom template as a script' {
-            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'script.loom'); name = 'x' } | Should-BeString -CaseSensitive 'Script: X'
+            Invoke-Loom -Template '{{ template:include(var:p, <name: var:name>) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'script.loom'); name = 'x' } | Should-BeString -CaseSensitive 'Script: X'
         }
 
         It 'applies the trim mode to included templates' {
@@ -528,7 +647,7 @@ Describe 'Invoke-Loom' {
 
         It 'includes from -IncludePath, where templates include their own siblings' {
             $path = [System.IO.Path]::GetFullPath((Join-Path $shared 'uses-own.txt')).Replace('\', '/')
-            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $shared -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T!'
+            Invoke-Loom -Template '{{ template:include(var:p, <title: var:title>) }}' -IncludePath $shared -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T!'
         }
 
         It 'includes from -IncludePath, as well as the template folder' {
@@ -536,8 +655,33 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Path (Join-Path $include 'dynamic.txt') -IncludePath $shared -Variables @{ name = $path.Substring(0, $path.Length - 4); title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
         }
 
-        It 'shares variables with the included template' {
-            Invoke-Loom -Template '{{ template:include(var:p) }}|{{ var:existing }}|{{ var:created }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|updated|'
+        It "doesn't change the parent's variables, even when they are all passed" -ForEach @(
+            @{ Call = 'template:include(var:p)' }
+            @{ Call = 'template:include(var:p, vars)' }
+        ) {
+            Invoke-Loom -Template "{{ $Call }}|{{ var:existing }}|{{ var:created }}" -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|old|'
+        }
+
+        It "doesn't see the parent's variables, including a loop's" {
+            $variables = @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'hidden' }
+            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables $variables | Should-BeString -CaseSensitive '/'
+            Invoke-Loom -Template '{{ @foreach [1] }}{{ "x" | var("name"); template:include(var:p) }}{{ @end }}' -IncludePath $include -Variables $variables | Should-BeString -CaseSensitive '/'
+        }
+
+        It 'sees every variable when passed vars' {
+            Invoke-Loom -Template '{{ @foreach [1] }}{{ "x" | var("name"); template:include(var:p, vars) }}{{ @end }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'seen' } | Should-BeString -CaseSensitive 'x/seen'
+        }
+
+        It "keeps the parent's variables after an error in an included template" {
+            $context = New-LoomContext -Variables @{ p = (Get-IncludeFixture 'throw.txt'); name = 'kept' }
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Context $context } | Should-Throw -ExceptionMessage 'from partial'
+            Invoke-Loom -Template '{{ var:name }}' -Context $context | Should-BeString -CaseSensitive 'kept'
+        }
+
+        It "doesn't change a hashtable passed as the values" {
+            $values = @{ name = 'old' }
+            $null = Invoke-Loom -Template '{{ template:include(var:p, var:values) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/shadow.txt'); values = $values }
+            $values.name | Should-BeString -CaseSensitive 'old'
         }
 
         It 'passes values to the included template' {
@@ -556,12 +700,12 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 0>) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/nested.txt') } | Should-BeString -CaseSensitive '[A:0]'
         }
 
-        It "hides the parent's variables with the passed values, without changing them" {
+        It "keeps the passed values apart from the parent's variables of the same name" {
             Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}|{{ var:name }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/shadow.txt'); name = 'parent' } | Should-BeString -CaseSensitive 'passed-changed|parent'
         }
 
-        It "still sees the parent's other variables" {
-            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'kept' } | Should-BeString -CaseSensitive 'passed/kept'
+        It "doesn't see the parent's other variables when passed values" {
+            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'hidden' } | Should-BeString -CaseSensitive 'passed/'
         }
 
         It "doesn't keep the passed values after the include" {
@@ -1939,13 +2083,13 @@ Describe 'Invoke-Loom' {
         It 'uses the include folders of a supplied context' {
             $context = New-LoomContext -IncludePath (Join-Path $fixtures 'shared')
             $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
-            Invoke-Loom -Template '{{ template:include(var:p) }}' -Context $context -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
+            Invoke-Loom -Template '{{ template:include(var:p, vars) }}' -Context $context -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
         }
 
         It 'uses -IncludePath over the include folders of a supplied context, without changing the context' {
             $context = New-LoomContext -IncludePath (Join-Path $fixtures 'include')
             $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
-            Invoke-Loom -Template '{{ template:include(var:p) }}' -Context $context -IncludePath (Join-Path $fixtures 'shared') -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
+            Invoke-Loom -Template '{{ template:include(var:p, vars) }}' -Context $context -IncludePath (Join-Path $fixtures 'shared') -Variables @{ p = $path; title = 'T' } | Should-BeString -CaseSensitive 'Shared T'
             $context.Defaults.IncludePath | Should-BeString -CaseSensitive ([System.IO.Path]::GetFullPath((Join-Path $fixtures 'include')))
         }
 
@@ -2033,9 +2177,11 @@ Describe 'New-LoomContext' {
         $context.Defaults.IncludePath.Length | Should-Be 0
     }
 
-    It 'stores the supplied variables' {
+    It 'stores a copy of the supplied variables' {
         $variables = @{ name = 'John' }
-        (New-LoomContext -Variables $variables).Variables | Should-BeSame $variables
+        $context = New-LoomContext -Variables $variables
+        $context.Variables.name | Should-BeString -CaseSensitive 'John'
+        $context.Variables | Should-NotBeSame $variables
     }
 
     It 'uses an empty variables hashtable when none are supplied' {

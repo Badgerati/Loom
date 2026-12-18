@@ -30,6 +30,41 @@ function Register-LoomActionLoomFunction {
     Register-LoomAction @Parameters -Name 'throw' -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
         Invoke-LoomThrow -Message $Loom.Arguments[0]
     }
+
+    # a dictionary of every variable the template can see, or of only the named ones. reading variables here must follow
+    # the access rules for "var", as "var:name" does
+    Register-LoomAction @Parameters -Name 'vars' -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
+        # when all of "var" is blocked, say so, rather than returning nothing
+        if (($null -ne $Loom.Context.Access) -and !(Test-LoomAccessRule -Value 'var' -Rule $Loom.Context.Access.Namespaces)) {
+            throw "Access to 'var:*' is not allowed."
+        }
+
+        if ($Loom.Arguments.Count -eq 0) {
+            return Get-LoomVisibleVariable -Context $Loom.Context
+        }
+
+        # named variables, in the order given - null for one that doesn't exist, and an error for one that's blocked
+        $result = [ordered]@{}
+        $index = 0
+
+        foreach ($name in $Loom.Arguments[0]) {
+            $index++
+
+            if (($name -isnot [string]) -or ($name.Length -eq 0)) {
+                throw "The 'loom:vars' action argument 1 must be an array of variable names, but item $($index) isn't a name."
+            }
+
+            Assert-LoomVariableName -Name $name
+            Assert-LoomAccess -Context $Loom.Context -Namespace 'var' -Name $name
+
+            # a name given twice keeps its first spelling
+            if (!$result.Contains($name)) {
+                $result[$name] = Get-LoomVariable -Context $Loom.Context -Name $name
+            }
+        }
+
+        return $result
+    }
 }
 
 function Register-LoomActionLoomFilter {

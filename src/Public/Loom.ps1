@@ -23,7 +23,8 @@ AsScript is set to $false. The file is read as UTF-8, unless it starts with a by
 
 .PARAMETER Variables
 A hashtable of variables to expose to the template through the "var" namespace. When a Context is also supplied,
-these are added to the context's variables, replacing any with the same name.
+these are added to the context's variables, replacing any with the same name. The hashtable itself isn't changed by
+the template. Names can only have letters, digits and "_", and any other name throws an error.
 
 .PARAMETER OutFile
 An optional path to write the expanded template to, as UTF-8. When supplied, nothing is returned to the pipeline.
@@ -204,8 +205,10 @@ function Invoke-Loom {
         $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -IncludePath $IncludePath
     }
     else {
-        foreach ($key in $Variables.Keys) {
-            $Context.Variables[$key] = $Variables[$key]
+        # check every name first, so an invalid one leaves the context untouched
+        $newVariables = ConvertTo-LoomVariableTable -Values $Variables
+        foreach ($key in $newVariables.Keys) {
+            $Context.Variables[$key] = $newVariables[$key]
         }
 
         # copy the context and its defaults, so any overrides below only apply to this call. variables, actions and
@@ -288,7 +291,8 @@ holds the template's variables, registered actions, namespace aliases, and defau
 can be added with Register-LoomNamespace and Register-LoomAction, and the context passed to Invoke-Loom.
 
 .PARAMETER Variables
-A hashtable of variables to expose to templates through the "var" namespace.
+A hashtable of variables to expose to templates through the "var" namespace. It's copied, so templates don't change the
+hashtable itself. Names can only have letters, digits and "_", and any other name throws an error.
 
 .PARAMETER DefaultNamespace
 The namespace to use for actions called without one. The default is "loom".
@@ -377,10 +381,8 @@ function New-LoomContext {
         $IncludePath = @()
     )
 
-    # build context
-    if ($null -eq $Variables) {
-        $Variables = @{}
-    }
+    # build context - with a copy of the variables, so a template setting one doesn't change the caller's hashtable
+    $Variables = ConvertTo-LoomVariableTable -Values $Variables
 
     $context = @{
         Variables = $Variables

@@ -163,7 +163,7 @@ Each entry is `key: value`, and each value is an expression of its own, like an 
 # {"name":"JOHN","tags":["web","api"]}
 ```
 
-- Keys are strings, without quotes. They can have letters, digits, `_`, `-` and `.`; put any other key in quotes, like `<"first name": "John">`.
+- Keys are strings, without quotes. They can have letters, digits and `_`, like [variable names](Variables.md#names); put any other key in quotes, like `<"first-name": "John">`.
 - Keys keep their order, and are case-insensitive, so a duplicate, even in another case, throws.
 - Values can be any type, including `null`, and dictionaries can be nested.
 - `<>` is an empty dictionary, and each level counts towards the [nesting depth](#nesting-depth).

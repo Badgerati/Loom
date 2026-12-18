@@ -207,18 +207,18 @@ function Split-LoomResolverDictionary {
             throw "Dictionary item $($index) has no key: '$($entry)'. Use key: value."
         }
 
-        # keys are strings: bare keys are letters, digits, "_", "-" and ".", and anything else goes in quotes
+        # keys are strings: bare keys are letters, digits and "_", like variable names, and anything else goes in quotes
         if (Test-LoomQuoted -Expression $keyText) {
             $key = ConvertFrom-LoomQuoted -Expression $keyText
             if ($key.Length -eq 0) {
                 throw "Dictionary item $($index) has an empty key."
             }
         }
-        elseif ($keyText -match '^[A-Za-z0-9_.\-]+$') {
+        elseif (Test-LoomName -Name $keyText) {
             $key = $keyText
         }
         else {
-            throw "Dictionary item $($index) has an invalid key: '$($keyText)'. Keys without quotes can only have letters, digits, '_', '-' and '.'; put any other key in quotes."
+            throw "Dictionary item $($index) has an invalid key: '$($keyText)'. Keys without quotes can only have letters, digits and '_'; put any other key in quotes."
         }
 
         # keys are case-insensitive, like PowerShell's hashtables, so "a" and "A" are the same key

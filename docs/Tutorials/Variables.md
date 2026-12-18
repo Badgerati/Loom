@@ -23,6 +23,15 @@ $variables = @{
 # John: admin, dev (john@example.com)
 ```
 
+## Names
+
+Names can have letters, digits and `_`, and ignore case. Any other name throws wherever it's created: in `-Variables`, with [var](#setting-variables), or passed to an [included template](Includes.md#variables):
+
+```powershell
+'Hi' | Invoke-Loom -Variables @{ 'first-name' = 'John' }
+# Invalid variable name: 'first-name'. Names can only have letters, digits and '_'.
+```
+
 ## Missing Variables
 
 A missing variable is `$null`, and outputs nothing. Use `default` for a fallback:
@@ -31,6 +40,32 @@ A missing variable is `$null`, and outputs nothing. Use `default` for a fallback
 '{{ var:missing | default("fallback") }}' | Invoke-Loom
 # fallback
 ```
+
+## All Variables
+
+`vars` returns a dictionary of every variable the template can see, sorted by name. Give it an array of names to get only those, in that order:
+
+```powershell
+$variables = @{ name = 'John'; age = 42; city = 'Leeds' }
+
+'{{ vars }}' | Invoke-Loom -Variables $variables
+# {"age":42,"city":"Leeds","name":"John"}
+
+'{{ vars(["name", "age"]) }}' | Invoke-Loom -Variables $variables
+# {"name":"John","age":42}
+```
+
+It's useful for debugging, for passing variables to an [included template](Includes.md#variables), and for reading one by a name that isn't known up front:
+
+```powershell
+'{{ vars | dict:get(var:key) }}' | Invoke-Loom -Variables @{ key = 'city'; city = 'Leeds' }
+# Leeds
+```
+
+- The dictionary is a copy, so setting a variable later doesn't change it.
+- It includes variables set by the template, from every [scope](#scopes).
+- A named variable that doesn't exist is `null`.
+- Variables blocked by the [access rules](Security.md#variables) are left out, or throw when asked for by name.
 
 ## Environment Variables
 
@@ -58,6 +93,8 @@ Environment variables are always strings; use [as:int](Namespaces/As.md) and fri
 # Hello, John!
 ```
 
+Setting a variable never changes the hashtable passed to `-Variables`.
+
 ## Scopes
 
 Each item of a loop, such as `foreach` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
@@ -75,6 +112,8 @@ A variable that already exists outside the loop is updated instead, so totals an
     Invoke-Loom -Variables @{ nums = @(3, 8, 1) }
 # 12
 ```
+
+An [included template](Includes.md#variables) doesn't share any of these scopes: it only has the variables passed to it.
 
 ## Sharing Variables
 

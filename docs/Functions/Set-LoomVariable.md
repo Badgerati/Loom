@@ -51,6 +51,7 @@ Accept wildcard characters: False
 
 ### -Name
 The name of the variable.
+It can only have letters, digits and "_".
 
 ```yaml
 Type: String

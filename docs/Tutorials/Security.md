@@ -60,6 +60,20 @@ $context = New-LoomContext |
 # Access to 'env:PATH' is not allowed.
 ```
 
+### Variables
+
+Rules for the `var` namespace use variable names, and [vars](Variables.md#all-variables) follows them too, leaving out any that are blocked:
+
+```powershell
+$context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name '*secret*' -PassThru
+
+'{{ vars }}' | Invoke-Loom -Context $context -Variables @{ name = 'John'; dbSecret = 'abc' }
+# {"name":"John"}
+
+'{{ vars(["dbSecret"]) }}' | Invoke-Loom -Context $context
+# Access to 'var:dbSecret' is not allowed.
+```
+
 ### Generic Actions
 
 Rules apply to what templates write. Generic `loom` actions, such as `upper` or `join`, pass their work to `string`, `array` or `dict` behind the scenes, and that still works when those namespaces aren't approved:
@@ -90,6 +104,8 @@ Going over a limit throws an error.
 ## Includes
 
 [template:include](Includes.md) only reads files from the template's own folder, when it's loaded with `-Path`, and the `-IncludePath` folders, along with their sub-folders. Links, `..` outside those folders, alternate data streams and device paths all throw. A template supplied as a string can't include anything without `-IncludePath`.
+
+An included template only sees the [variables passed to it](Includes.md#variables). It isn't otherwise restricted: it can use any action the context allows, such as reading environment variables, and the same access rules apply to its variables' names.
 
 To block includes completely:
 

@@ -1,1 +1,1 @@
-{{ var:name | string:append(".txt") | template:include }}
+{{ var:name | string:append(".txt") | template:include(vars) }}
