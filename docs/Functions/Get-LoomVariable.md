@@ -16,6 +16,7 @@ Loops such as "foreach" open a new scope for each
 item, so the variable is looked for in the innermost scope first, then each outer scope, and then the context's own
 variables.
 Returns $null when the variable doesn't exist.
+Inside an included template, only its own variables are found.
 
 Use this in custom actions rather than reading $Loom.Context.Variables directly, which only holds the outermost
 variables.

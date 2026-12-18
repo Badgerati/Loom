@@ -3,7 +3,8 @@
 # Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action. Deny wins;
 # an empty approve list allows everything; names use -like wildcards; for env and var the name is the variable name.
 # Internal routing (Resolve-LoomActionByType) passes -Internal to skip the check. New dispatch paths must be checked,
-# or pass -Internal only when routing.
+# or pass -Internal only when routing. Anything else that reads variables by name, such as loom:vars, must check them
+# as "var" names (Test-LoomAccess).
 
 function Resolve-LoomNamespace {
     param(
@@ -152,7 +153,7 @@ function Test-LoomAccessRule {
     return $false
 }
 
-function Assert-LoomAccess {
+function Test-LoomAccess {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
@@ -170,7 +171,7 @@ function Assert-LoomAccess {
     # a context built by hand, without access rules, allows everything
     $access = $Context.Access
     if ($null -eq $access) {
-        return
+        return $true
     }
 
     # the namespace must be allowed, and then the action within it - action names can use wildcards
@@ -180,7 +181,25 @@ function Assert-LoomAccess {
         $allowed = Test-LoomAccessRule -Value $Name -Rule $access.Actions[$Namespace] -Wildcard
     }
 
-    if (!$allowed) {
+    return $allowed
+}
+
+function Assert-LoomAccess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Namespace,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Name
+    )
+
+    if (!(Test-LoomAccess -Context $Context -Namespace $Namespace -Name $Name)) {
         throw "Access to '$($Namespace):$($Name)' is not allowed."
     }
 }

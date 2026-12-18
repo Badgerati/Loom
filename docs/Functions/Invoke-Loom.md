@@ -114,6 +114,9 @@ Accept wildcard characters: False
 A hashtable of variables to expose to the template through the "var" namespace.
 When a Context is also supplied,
 these are added to the context's variables, replacing any with the same name.
+The hashtable itself isn't changed by
+the template.
+Names can only have letters, digits and "_", and any other name throws an error.
 
 ```yaml
 Type: Hashtable

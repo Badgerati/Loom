@@ -8,9 +8,9 @@
 # - Resolve-LoomIncludePath rejects device paths and any ':' but a drive letter's, checks the GetFullPath result is
 #   inside a root (with a trailing separator), and rejects any LinkType (symlink, junction, hard link) from the file up
 #   to the root. Link checks can't be unit tests (tests don't write files), so check them by hand when changing them.
-# - A partial renders in a new variable scope with new metadata, so it sees variables but not each:value. The optional
-#   values dictionary is written straight into that scope (not with Set-LoomVariable), so passed values hide the
-#   parent's variables of the same name without changing them. Files are read as UTF-8.
+# - A partial is isolated: Invoke-LoomInclude swaps $context.Variables and $context.Scopes for new ones, holding only
+#   the passed values, and restores them afterwards. So it can't see or change the parent's variables, and it has new
+#   metadata, so no each:value. Pass everything with vars. Files are read as UTF-8.
 
 function Get-LoomPathComparison {
     # Windows paths are case-insensitive, others are case-sensitive
@@ -220,7 +220,7 @@ function Invoke-LoomInclude {
         [string]
         $Path,
 
-        # variables for the included template only - they hide any of the same name, rather than changing them
+        # the included template's variables - it can't see any others
         [Parameter()]
         [System.Collections.IDictionary]
         $Variables
@@ -250,26 +250,27 @@ function Invoke-LoomInclude {
         $state.Cache[$fullPath] = Get-LoomTemplateNode -Template $template -Context $Context -AsScript:$asScript
     }
 
-    # render it in a new variable scope, holding any variables passed to it, with relative includes from its own
-    # folder, and no loop values (rendering starts with new metadata)
+    # the variables passed to it, copied so it can't change the dictionary
+    $passed = ConvertTo-LoomVariableTable -Values $Variables
+
+    # render it with only those variables, relative includes from its own folder, and no loop values (rendering starts
+    # with new metadata)
+    $parentVariables = $Context.Variables
+    $parentScopes = $Context.Scopes
     $directory = $state.Directory
+
     $state.Stack.Add($fullPath)
     $state.Level++
     $state.Directory = [System.IO.Path]::GetDirectoryName($fullPath)
-    Push-LoomScope -Context $Context
+    $Context.Variables = $passed
+    $Context.Scopes = [System.Collections.Generic.List[hashtable]]::new()
 
     try {
-        if ($null -ne $Variables) {
-            $scope = Get-LoomCurrentScope -Context $Context
-            foreach ($key in $Variables.Keys) {
-                $scope[[string]$key] = $Variables[$key]
-            }
-        }
-
         return Invoke-LoomTemplate -Nodes $state.Cache[$fullPath] -Context $Context
     }
     finally {
-        Pop-LoomScope -Context $Context
+        $Context.Variables = $parentVariables
+        $Context.Scopes = $parentScopes
         $state.Directory = $directory
         $state.Level--
         $state.Stack.RemoveAt($state.Stack.Count - 1)

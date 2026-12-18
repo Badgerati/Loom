@@ -1,1 +1,1 @@
-{{ template:include("partials/header.txt") }}|Body|{{ tpl:include("partials/footer.txt") }}
+{{ template:include("partials/header.txt", <title: var:title>) }}|Body|{{ tpl:include("partials/footer.txt") }}

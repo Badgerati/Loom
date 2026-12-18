@@ -1,1 +1,1 @@
-{{ template:include("footer.txt") }}!
+{{ template:include("footer.txt", vars) }}!

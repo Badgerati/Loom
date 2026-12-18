@@ -20,10 +20,10 @@ Thanks,
 And `templates/email.txt`:
 
 ```text
-{{ template:include("partials/header.txt") }}
+{{ template:include("partials/header.txt", <name: var:name>) }}
 Your order has shipped.
 
-{{ template:include("partials/footer.txt") }}
+{{ template:include("partials/footer.txt", <company: var:company>) }}
 ```
 
 ```powershell
@@ -39,6 +39,7 @@ Thanks,
 Acme
 ```
 
+- An included template only sees the [variables passed to it](#variables), as the second argument.
 - The alias `tpl` works too: `tpl:include("partials/footer.txt")`.
 - The path can come from a pipeline, such as `var:theme | string:append(".txt") | template:include`.
 - The output is text, so it can be piped on: `template:include("footer.txt") | upper`.
@@ -59,7 +60,7 @@ Templates can only be included from:
 Anything else throws, even through `..`:
 
 ```powershell
-# templates/escape.txt: {{ template:include("../shared/legal.txt") }}
+# templates/escape.txt: {{ template:include("../shared/legal.txt", vars(["company"])) }}
 Invoke-Loom -Path ./templates/escape.txt
 # The template '...\shared\legal.txt' can't be included: it's outside the include folders.
 ```
@@ -83,20 +84,9 @@ A template supplied as a string has no folder of its own, so it can only include
 
 ## Variables
 
-An included template sees all the variables of the template including it, and can update them. Variables it creates stay inside it, like a [loop](Variables.md#scopes):
+An included template is isolated: it starts with no variables, and only sees the ones passed to it. It can't see or change the variables of the template including it; its only result is its text.
 
-```powershell
-# templates/greeting.txt: {{ "Hello" | var("word"); var:word }}, {{ var:name }}!
-# templates/page.txt: {{ template:include("greeting.txt") }} ({{ var:word | default("no word") }})
-Invoke-Loom -Path ./templates/page.txt -Variables @{ name = 'John' }
-# Hello, John! (no word)
-```
-
-Loop values, `each:value` and `each:index`, aren't passed to an included template; [pass them as values](#passing-values) instead.
-
-## Passing Values
-
-A [dictionary](Template-Syntax.md#dictionaries) as the second argument sets variables in the included template only, such as the current item of a loop:
+Pass them as a [dictionary](Template-Syntax.md#dictionaries), such as the current item of a loop:
 
 ```powershell
 # templates/user.txt: {{ var:user | dict:get("name") }} <{{ var:user | dict:get("email") }}>
@@ -110,16 +100,26 @@ Invoke-Loom -Path ./templates/users.txt -Variables @{ users = $users }
 # John <john@example.com>, Ann <ann@example.com>
 ```
 
-A passed value hides a variable of the same name for the included template only, and is gone afterwards:
+To pass on existing variables under the same names, use [vars](Variables.md#all-variables):
+
+| Call | The included template sees |
+|---|---|
+| `template:include("user.txt")` | No variables |
+| `template:include("user.txt", <user: each:value>)` | `user` |
+| `template:include("user.txt", vars(["name", "email"]))` | `name` and `email` |
+| `template:include("user.txt", vars)` | Copies of every variable |
+| `template:include("user.txt", var:values)` | The entries of a hashtable |
+
+- Loop values, `each:value` and `each:index`, are never shared, so pass them by name.
+- A template that includes others has to pass on any variables they need.
+- A variable that wasn't passed is `null`, like any missing variable. Check for required ones with [assert](Logic.md#errors):
 
 ```powershell
-# templates/badge.txt: [{{ var:label }}]
-# templates/page.txt: {{ template:include("badge.txt", <label: "new">) }} {{ var:label }}
-Invoke-Loom -Path ./templates/page.txt -Variables @{ label = 'parent' }
-# [new] parent
+# templates/badge.txt: {{ var:label | isnull | not | assert("badge.txt needs a label") }}[{{ var:label }}]
+# templates/page.txt: {{ template:include("badge.txt") }}
+Invoke-Loom -Path ./templates/page.txt -Variables @{ label = 'new' }
+# badge.txt needs a label
 ```
-
-The values can also come from a variable holding a hashtable, such as `template:include("user.txt", var:values)`.
 
 ## Errors
 

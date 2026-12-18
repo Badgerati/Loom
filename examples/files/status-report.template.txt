@@ -1,5 +1,5 @@
-{{ template:include("partials/header.txt") }}
+{{ template:include("partials/header.txt", <title: var:title>) }}
 Services:
 {{ var:services | foreach(template:include("partials/service.txt", <service: each:value>)) | join(string:newline) }}
 
-{{ template:include("partials/footer.txt") }}
+{{ template:include("partials/footer.txt", vars(["team", "email"])) }}

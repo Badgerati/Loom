@@ -5,7 +5,7 @@ Gets the value of a template variable.
 .DESCRIPTION
 Gets the value of a variable, as "var:name" does in a template. Loops such as "foreach" open a new scope for each
 item, so the variable is looked for in the innermost scope first, then each outer scope, and then the context's own
-variables. Returns $null when the variable doesn't exist.
+variables. Returns $null when the variable doesn't exist. Inside an included template, only its own variables are found.
 
 Use this in custom actions rather than reading $Loom.Context.Variables directly, which only holds the outermost
 variables.
@@ -58,7 +58,7 @@ Use this in custom actions rather than writing to $Loom.Context.Variables direct
 The context to set the variable in, for example $Loom.Context.
 
 .PARAMETER Name
-The name of the variable.
+The name of the variable. It can only have letters, digits and "_".
 
 .PARAMETER Value
 The value of the variable, which can be $null.
@@ -91,6 +91,8 @@ function Set-LoomVariable {
         [object]
         $Value
     )
+
+    Assert-LoomVariableName -Name $Name
 
     $scope = Find-LoomVariableScope -Context $Context -Name $Name
     if ($null -eq $scope) {

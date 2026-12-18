@@ -25,7 +25,7 @@ function Register-LoomActionTemplateFunction {
     $Parameters.Type = 'Function'
 
     # renders another template file, from the template's own folder or the context's IncludePath, and returns its text.
-    # the optional dictionary's entries are variables in the included template only
+    # the optional dictionary's entries are the included template's variables - it can't see any others
     Register-LoomAction @Parameters -Name 'include' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
         New-LoomArgumentType -Type ([string])
         New-LoomArgumentType -Type ([System.Collections.IDictionary]) -AllowNull -Default $null

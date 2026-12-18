@@ -115,7 +115,7 @@ $context | Register-LoomAction -Namespace 'count' -Name 'times' -Type Filter -Va
 
 ## Variables
 
-Read and set variables with [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md), which follow the [scope](Variables.md#scopes) rules. `$Loom.Context.Variables` only holds the outermost variables:
+Read and set variables with [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md), which follow the [scope](Variables.md#scopes) rules. `$Loom.Context.Variables` only holds the outermost variables. In an [included template](Includes.md#variables), only its own variables are found:
 
 ```powershell
 $context | Register-LoomAction -Namespace 'count' -Name 'next' -Type Property -ScriptBlock {

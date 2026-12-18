@@ -30,6 +30,9 @@ $context = New-LoomContext -Variables @{ name = 'John' }
 
 ### -Variables
 A hashtable of variables to expose to templates through the "var" namespace.
+It's copied, so templates don't change the
+hashtable itself.
+Names can only have letters, digits and "_", and any other name throws an error.
 
 ```yaml
 Type: Hashtable
