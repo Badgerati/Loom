@@ -7,6 +7,8 @@ Inside the expression:
 - `each:value` is the current item.
 - `each:index` is its position, starting at 0.
 
+Both throw outside a loop, even with `default`.
+
 Each item gets its own [variable scope](Variables.md#scopes), and in nested loops `each:value` and `each:index` are the innermost loop's.
 
 `foreach` and `where` only accept an array, and throw for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).

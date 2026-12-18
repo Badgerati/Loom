@@ -33,7 +33,7 @@ Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Arg
 - Read everything from `$Loom`: `Value`, `Arguments` (values), `Context`, `Namespace`, `Action` (`'ns:name'`), `Metadata`, and `Name` for wildcards. It's the only variable passed in.
 - Don't re-check what the declaration covers (count, types, null). Only check value ranges (zero or more, min ≤ max, not zero for division). Throw a message that names the action: `"The 'string:repeat' action argument must be zero or more."`
 - Return collections with the comma operator (`return , $result`, `return , $Loom.Value`).
-- Read and write variables with `Get-LoomVariable`/`Set-LoomVariable -Context $Loom.Context`, never `$Loom.Context.Variables`, which skips the scopes.
+- Read and write variables with `Get-LoomVariable`/`Set-LoomVariable -Context $Loom.Context`, never `$Loom.Context.Variables`, which skips the scopes. `Get-LoomVariable` returns `$null` for a missing variable; use `Test-LoomVariable` to check for one.
 - Use `Test-LoomArray` for "is this an array" (true for collections, not strings or dictionaries).
 - **Regex:** match through `Test-LoomRegexMatch` (`src/Private/Actions.ps1`), never `[regex]` or `-match` directly. `Defaults.RegexTimeout` (milliseconds, default 1000) is one budget across all values, and templates can't set it.
 - **Size limits:** when the output's size comes from an argument (`string:repeat`, `string:indent`, `string:random`, `int:range`, `double:range`), call `Assert-LoomSizeLimit` with the calculated size **before** building anything, using `[double]` arithmetic so it can't overflow. `-Kind String` checks `Defaults.MaxStringLength` (default 500000); `-Kind Range` checks `Defaults.MaxRangeSize` (default 5000). Counts must also be zero or more.

@@ -25,6 +25,6 @@ function Register-LoomActionVarProperty {
     $Parameters.Type = 'Property'
 
     Register-LoomAction @Parameters -Name '*' -ScriptBlock {
-        return Get-LoomVariable -Context $Loom.Context -Name $Loom.Name
+        return Read-LoomVariable -Context $Loom.Context -Name $Loom.Name
     }
 }

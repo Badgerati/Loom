@@ -1,6 +1,12 @@
 # Variable names are letters, digits and "_" - exactly what "var:name" can read. Everything that creates a variable
 # checks this: Set-LoomVariable, and ConvertTo-LoomVariableTable for -Variables and the values passed to an include.
 # Dictionary keys without quotes follow the same rule (Test-LoomName).
+#
+# Reading a variable that doesn't exist throws, unless Defaults.MissingVariable is 'Null' (Read-LoomVariable, for
+# var:name and loom:vars). One set to $null exists. loom:default and loom:coalesce accept a missing variable, but only a
+# "var:name" given to them directly: Test-LoomMissingVariable checks for that before it's read, so nothing has to catch
+# an error. It's used for a piped value (Invoke-LoomAst), a first argument (Invoke-LoomResolverAction), and coalesce's
+# other arguments. A blocked variable is never reported as missing, so it's read, and throws the access error.
 
 function Test-LoomName {
     param(
@@ -69,6 +75,91 @@ function Find-LoomVariableScope {
     }
 
     return $null
+}
+
+function Read-LoomVariable {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Name
+    )
+
+    $scope = Find-LoomVariableScope -Context $Context -Name $Name
+    if ($null -ne $scope) {
+        return , $scope[$Name]
+    }
+
+    # a context built by hand may not have the setting, which then throws
+    if ($Context.Defaults.MissingVariable -ieq 'Null') {
+        return $null
+    }
+
+    throw "Variable '$($Name)' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
+}
+
+function Test-LoomMissingVariable {
+    param(
+        [Parameter()]
+        [object]
+        $Ast,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context
+    )
+
+    # is the AST only "var:name", for a variable that doesn't exist? false for anything else, which is then evaluated
+    # as normal, along with its own errors
+    $stages = @($Ast)
+    if (($stages.Count -ne 1) -or ($stages[0].Type -ine 'Resolver') -or ($stages[0].Arguments.Count -gt 0)) {
+        return $false
+    }
+
+    $name = $stages[0].Name
+    $namespace = $stages[0].Namespace
+    if ([string]::IsNullOrEmpty($namespace)) {
+        $namespace = $Context.Defaults.Namespace
+    }
+
+    if ((Resolve-LoomNamespace -Context $Context -Namespace $namespace) -ine 'var') {
+        return $false
+    }
+
+    # a custom action in the var namespace isn't a variable
+    if ($Context.Actions['var'].ContainsKey($name)) {
+        return $false
+    }
+
+    return ((Test-LoomAccess -Context $Context -Namespace 'var' -Name $name) -and
+        ($null -eq (Find-LoomVariableScope -Context $Context -Name $name)))
+}
+
+function Test-LoomFallbackAction {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Resolver,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context
+    )
+
+    # is this one of the actions that accepts a missing variable?
+    if (($Resolver.Type -ine 'Resolver') -or (@('default', 'coalesce') -notcontains $Resolver.Name)) {
+        return $false
+    }
+
+    $namespace = $Resolver.Namespace
+    if ([string]::IsNullOrEmpty($namespace)) {
+        $namespace = $Context.Defaults.Namespace
+    }
+
+    return ((Resolve-LoomNamespace -Context $Context -Namespace $namespace) -ieq 'loom')
 }
 
 function Get-LoomCurrentScope {

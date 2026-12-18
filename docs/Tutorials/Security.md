@@ -62,7 +62,7 @@ $context = New-LoomContext |
 
 ### Variables
 
-Rules for the `var` namespace use variable names, and [vars](Variables.md#all-variables) follows them too, leaving out any that are blocked:
+Rules for the `var` namespace use variable names, and [vars](Variables.md#all-variables) follows them too, leaving out any that are blocked. Asking for a blocked one by name throws, including with `hasvar` or a `default`:
 
 ```powershell
 $context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name '*secret*' -PassThru

@@ -5,7 +5,8 @@ Gets the value of a template variable.
 .DESCRIPTION
 Gets the value of a variable, as "var:name" does in a template. Loops such as "foreach" open a new scope for each
 item, so the variable is looked for in the innermost scope first, then each outer scope, and then the context's own
-variables. Returns $null when the variable doesn't exist. Inside an included template, only its own variables are found.
+variables. Returns $null when the variable doesn't exist, unlike "var:name", which throws; use Test-LoomVariable to
+check for it. Inside an included template, only its own variables are found.
 
 Use this in custom actions rather than reading $Loom.Context.Variables directly, which only holds the outermost
 variables.
@@ -41,6 +42,48 @@ function Get-LoomVariable {
     }
 
     return , $scope[$Name]
+}
+
+<#
+.SYNOPSIS
+Checks whether a template variable exists.
+
+.DESCRIPTION
+Returns $true when a variable exists in any visible scope, as "hasvar('name')" does in a template, and $false when it
+doesn't. A variable set to $null exists. Inside an included template, only its own variables are found.
+
+Use this in custom actions to tell a missing variable from a $null one, as Get-LoomVariable returns $null for both.
+
+.PARAMETER Context
+The context to look for the variable in, for example $Loom.Context.
+
+.PARAMETER Name
+The name of the variable.
+
+.EXAMPLE
+$context | Register-LoomAction -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+    if (!(Test-LoomVariable -Context $Loom.Context -Name 'name')) {
+        throw "Set the 'name' variable first."
+    }
+
+    return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
+} -NoPassThru
+#>
+function Test-LoomVariable {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Name
+    )
+
+    return ($null -ne (Find-LoomVariableScope -Context $Context -Name $Name))
 }
 
 <#

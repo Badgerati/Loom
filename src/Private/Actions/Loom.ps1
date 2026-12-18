@@ -43,7 +43,7 @@ function Register-LoomActionLoomFunction {
             return Get-LoomVisibleVariable -Context $Loom.Context
         }
 
-        # named variables, in the order given - null for one that doesn't exist, and an error for one that's blocked
+        # named variables, in the order given - with an error for one that's missing or blocked, as for "var:name"
         $result = [ordered]@{}
         $index = 0
 
@@ -59,11 +59,20 @@ function Register-LoomActionLoomFunction {
 
             # a name given twice keeps its first spelling
             if (!$result.Contains($name)) {
-                $result[$name] = Get-LoomVariable -Context $Loom.Context -Name $name
+                $result[$name] = Read-LoomVariable -Context $Loom.Context -Name $name
             }
         }
 
         return $result
+    }
+
+    # does a variable exist? one set to null does
+    Register-LoomAction @Parameters -Name 'hasvar' -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+        $name = $Loom.Arguments[0]
+        Assert-LoomVariableName -Name $name
+        Assert-LoomAccess -Context $Loom.Context -Namespace 'var' -Name $name
+
+        return (Test-LoomVariable -Context $Loom.Context -Name $name)
     }
 }
 
@@ -109,6 +118,11 @@ function Register-LoomActionLoomFilter {
         }
 
         for ($i = 0; $i -lt $Loom.Arguments.Count; $i++) {
+            # skip a variable that doesn't exist, rather than throwing
+            if (Test-LoomMissingVariable -Ast $Loom.Arguments[$i].Ast -Context $Loom.Context) {
+                continue
+            }
+
             $result = Invoke-LoomArgument -Loom $Loom -Index $i
             if ($null -ne $result) {
                 return , $result

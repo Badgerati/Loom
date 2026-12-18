@@ -65,6 +65,13 @@ function Invoke-LoomAst {
         $Metadata = @{}
     }
 
+    # a variable that doesn't exist can be piped straight to default or coalesce, as null - so skip reading it
+    if (!$InPipeline -and ($Ast.Count -gt 1) -and (@('default', 'coalesce') -contains $Ast[1].Name) -and
+        (Test-LoomMissingVariable -Ast $Ast[0] -Context $Context) -and (Test-LoomFallbackAction -Resolver $Ast[1] -Context $Context)) {
+        $Ast = $Ast[1..($Ast.Count - 1)]
+        $InPipeline = $true
+    }
+
     # loop through each resolver in the AST, invoking it with the current value and context
     foreach ($resolver in $Ast) {
         $Value = Invoke-LoomResolver -Resolver $resolver -Value $Value -Context $Context -Metadata $Metadata -InPipeline:$InPipeline

@@ -494,6 +494,9 @@ function Invoke-LoomTemplateNode {
 
         # while the condition, evaluated outside the loop's scope, is true - each pass in a new variable scope
         if ($node.Type -ieq 'While') {
+            # there's no item, and an outer loop's would be confusing, so each:value throws
+            $loopMetadata.Remove('Value')
+
             $index = 0
             while (Test-LoomStatementCondition -Ast $node.Ast -Keyword 'while' -Line $node.Line -Context $Context -Metadata $Metadata) {
                 $Context.Iterations++
@@ -501,7 +504,6 @@ function Invoke-LoomTemplateNode {
                     throw "The template ran more than $($maxIterations) loop iterations (MaxIterations)."
                 }
 
-                $loopMetadata.Value = $null
                 $loopMetadata.Index = $index
 
                 $Context.Scopes.Add(@{})

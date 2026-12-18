@@ -59,7 +59,7 @@ This regenerates the function reference and builds the site into `./site`. To pr
 * Cross-platform, on Windows PowerShell 5.1 and PowerShell 7+
 * Expand templates from strings or files, and write the output to files
 * Include shared templates, such as headers and footers, from allowed folders only
-* Variables, environment variables, and defaults for missing values
+* Variables, environment variables, and defaults for missing values, with clear errors for typos
 * Pipelines of actions, such as `var:name | trim | lower`
 * Jinja-style whitespace control, with `{{-` and `-}}`
 * Several expressions per block with `;`, and `.loom` script files made only of expressions

@@ -76,6 +76,12 @@ plus at most one line break. "Space" removes only spaces and tabs. The default i
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
 
+.PARAMETER MissingVariable
+What happens when the template reads a variable that doesn't exist, with "var:name" or "vars(['name'])". "Error"
+throws an error, and "Null" uses null. The default is "Error". With either, "default" and "coalesce" accept a missing
+variable, and "hasvar" checks for one. When a Context is supplied, the value overrides the
+context's setting for this call only; the context itself is not changed.
+
 .PARAMETER IncludePath
 Extra folders that "template:include" can include templates from, along with their sub-folders. Relative folders are
 from the current location. A template loaded with Path can always include templates from its own folder and its
@@ -169,6 +175,11 @@ function Invoke-Loom {
         $TrimMode = 'All',
 
         [Parameter()]
+        [ValidateSet('Error', 'Null')]
+        [string]
+        $MissingVariable = 'Error',
+
+        [Parameter()]
         [AllowEmptyCollection()]
         [string[]]
         $IncludePath = @(),
@@ -202,7 +213,7 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -IncludePath $IncludePath
+        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -MissingVariable $MissingVariable -IncludePath $IncludePath
     }
     else {
         # check every name first, so an invalid one leaves the context untouched
@@ -243,6 +254,10 @@ function Invoke-Loom {
 
         if ($PSBoundParameters.ContainsKey('TrimMode')) {
             $Context.Defaults.TrimMode = $TrimMode
+        }
+
+        if ($PSBoundParameters.ContainsKey('MissingVariable')) {
+            $Context.Defaults.MissingVariable = $MissingVariable
         }
 
         if ($PSBoundParameters.ContainsKey('IncludePath')) {
@@ -323,6 +338,11 @@ How much whitespace the trim markers remove: "{{-" trims the template text befor
 text after it. "All" removes all whitespace, including line breaks, like Jinja. "Line" removes spaces and tabs,
 plus at most one line break. "Space" removes only spaces and tabs. The default is "All".
 
+.PARAMETER MissingVariable
+What happens when the template reads a variable that doesn't exist, with "var:name" or "vars(['name'])". "Error"
+throws an error, and "Null" uses null. The default is "Error". With either, "default" and "coalesce" accept a missing
+variable, and "hasvar" checks for one.
+
 .PARAMETER IncludePath
 Extra folders that "template:include" can include templates from, along with their sub-folders. Relative folders are
 from the current location. A template loaded with Invoke-Loom's Path can always include templates from its own folder
@@ -376,6 +396,11 @@ function New-LoomContext {
         $TrimMode = 'All',
 
         [Parameter()]
+        [ValidateSet('Error', 'Null')]
+        [string]
+        $MissingVariable = 'Error',
+
+        [Parameter()]
         [AllowEmptyCollection()]
         [string[]]
         $IncludePath = @()
@@ -401,6 +426,7 @@ function New-LoomContext {
             MaxRangeSize    = $MaxRangeSize
             MaxIterations   = $MaxIterations
             TrimMode        = $TrimMode
+            MissingVariable = $MissingVariable
             IncludePath     = (Resolve-LoomIncludeFolder -Path $IncludePath)
         }
     }

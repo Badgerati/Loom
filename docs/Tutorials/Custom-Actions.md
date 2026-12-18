@@ -132,6 +132,8 @@ $context | Register-LoomAction -Namespace 'count' -Name 'next' -Type Property -S
 # 1, 2, 3
 ```
 
+[Get-LoomVariable](../Functions/Get-LoomVariable.md) returns `$null` for a variable that doesn't exist, rather than throwing. To tell that from one set to `$null`, use [Test-LoomVariable](../Functions/Test-LoomVariable.md).
+
 ## Properties
 
 Properties take no arguments and only start a pipeline. Leave out `-Name` to handle every name in the namespace; the name used is in `$Loom.Name`:

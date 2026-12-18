@@ -80,7 +80,7 @@ Describe 'Invoke-LoomArgument' {
             Invoke-LoomArgument -Loom $Loom -Index 0
         } -NoPassThru
 
-        { Invoke-Loom -Template '{{ "x" | custom:thing(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 can't be null."
+        { Invoke-Loom -Template '{{ "x" | custom:thing(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 can't be null."
     }
 
     It 'returns the default of a lazy argument that is not supplied' {
@@ -120,7 +120,7 @@ Describe 'Invoke-LoomArgument' {
             Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
         } -NoPassThru
 
-        Invoke-Loom -Template '[{{ "x" | custom:thing("a" | var("y")); var:y }}]' -Context $context | Should-BeString -CaseSensitive '[]'
+        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); hasvar("y") }}' -Context $context | Should-BeString -CaseSensitive 'False'
         Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); var:y }}' -Context $context -Variables @{ y = 'old' } | Should-BeString -CaseSensitive 'a'
     }
 

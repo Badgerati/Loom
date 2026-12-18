@@ -253,7 +253,9 @@ Loom throws a clear error when an expression can't be evaluated:
 
 - `{{ nope:thing }}`: `Unknown namespace: 'nope'`
 - `{{ string:nope }}`: `Unknown action: 'string:nope'`
-- `{{ var:a | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
+- `{{ var:nope }}`: `Variable 'nope' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it.`
+- `{{ each:value }}`: `'each:value' can only be used inside a loop.`
+- `{{ "a" | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
 - `{{ "a" | int:add(1) }}`: the value isn't an `[int]`
 - `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
 - `{{ var:user.name }}`: `Unrecognised expression: 'var:user.name'. Strings must be in quotes, ...`

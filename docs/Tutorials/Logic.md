@@ -99,7 +99,9 @@ Use [throw](#errors) as the default for your own error:
 # third
 ```
 
-`default` and `coalesce` only replace `$null`, not empty strings. For those, use `isempty`:
+`default` and `coalesce` also accept a variable that doesn't exist; anything else throws for one, including `isnull` and `isempty`. See [Missing Variables](Variables.md#missing-variables).
+
+They only replace `$null`, not empty strings. For those, use `isempty`:
 
 ```powershell
 '{{ var:empty | isempty | ternary("fallback", var:empty) }}' | Invoke-Loom -Variables $variables

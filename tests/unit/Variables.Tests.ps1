@@ -57,6 +57,28 @@ Describe 'Get-LoomVariable' {
     }
 }
 
+Describe 'Test-LoomVariable' {
+    It 'is true for a variable in any scope, including a null one' {
+        $context = New-LoomContext -Variables @{ name = 'John'; empty = $null }
+        $context.Scopes.Add(@{ inner = 1 })
+        Test-LoomVariable -Context $context -Name 'NAME' | Should-BeTrue
+        Test-LoomVariable -Context $context -Name 'empty' | Should-BeTrue
+        Test-LoomVariable -Context $context -Name 'inner' | Should-BeTrue
+    }
+
+    It 'is true for an empty collection' {
+        Test-LoomVariable -Context (New-LoomContext -Variables @{ items = @() }) -Name 'items' | Should-BeTrue
+    }
+
+    It 'is false for a missing variable' {
+        Test-LoomVariable -Context (New-LoomContext) -Name 'missing' | Should-BeFalse
+    }
+
+    It 'throws for an empty name' {
+        { Test-LoomVariable -Context (New-LoomContext) -Name '' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+    }
+}
+
 Describe 'Set-LoomVariable' {
     It 'creates a context variable when no scope is open' {
         $context = New-LoomContext

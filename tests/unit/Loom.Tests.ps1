@@ -344,9 +344,9 @@ Describe 'Invoke-Loom' {
 
         It 'throws for null items: <Template>' -ForEach @(
             @{ Template = '{{ [1, null] }}' }
-            @{ Template = '{{ [1, var:missing] }}' }
+            @{ Template = '{{ [1, var:empty] }}' }
         ) {
-            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Array item 2 is null, but array items can't be null."
+            { Invoke-Loom -Template $Template -Variables @{ empty = $null } } | Should-Throw -ExceptionMessage "Array item 2 is null, but array items can't be null."
         }
 
         It 'throws for empty items: <Template>' -ForEach @(
@@ -405,8 +405,8 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ v:name }}' -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'John'
         }
 
-        It 'outputs an empty string for a missing variable' {
-            Invoke-Loom -Template '[{{ var:missing }}]' | Should-BeString -CaseSensitive '[]'
+        It 'outputs an empty string for a null variable' {
+            Invoke-Loom -Template '[{{ var:empty }}]' -Variables @{ empty = $null } | Should-BeString -CaseSensitive '[]'
         }
 
         It 'outputs each item of an array variable on its own line' {
@@ -420,6 +420,163 @@ Describe 'Invoke-Loom' {
 
         It 'outputs the value when setting a variable with passthru' {
             Invoke-Loom -Template '{{ "John" | var("name", true) }}' | Should-BeString -CaseSensitive 'John'
+        }
+    }
+
+    Context 'Missing variables' {
+        It 'throws for a variable that does not exist: <Template>' -ForEach @(
+            @{ Template = '{{ var:missing }}' }
+            @{ Template = '{{ v:missing }}' }
+            @{ Template = '{{ var:missing | upper }}' }
+            @{ Template = '{{ upper(var:missing) }}' }
+            @{ Template = '{{ var:missing | isnull }}' }
+            @{ Template = '{{ var:missing | isempty }}' }
+            @{ Template = '{{ var:missing | eq(null) }}' }
+            @{ Template = '{{ 1 | gt(var:missing) }}' }
+            @{ Template = '{{ [var:missing] }}' }
+            @{ Template = '{{ dict:get(<a: var:missing>, "a") }}' }
+            @{ Template = '{{ @if var:missing }}x{{ @end }}' }
+            @{ Template = '{{ @foreach var:missing }}x{{ @end }}' }
+            @{ Template = '{{ @while var:missing }}x{{ @end }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
+        }
+
+        It 'only throws for what runs' {
+            Invoke-Loom -Template '{{ @if false }}{{ var:missing }}{{ @else }}a{{ @end }}{{ true | ternary("b", var:missing) }}' | Should-BeString -CaseSensitive 'ab'
+        }
+
+        It 'accepts one given directly to default or coalesce: <Template>' -ForEach @(
+            @{ Template = '{{ var:missing | default("x") }}' }
+            @{ Template = '{{ v:missing | l:default("x") }}' }
+            @{ Template = '{{ default(var:missing, "x") }}' }
+            @{ Template = '{{ var:missing | coalesce("x") }}' }
+            @{ Template = '{{ coalesce(var:missing, v:other, "x") }}' }
+            @{ Template = '{{ null | coalesce(var:missing, "x", var:other) }}' }
+            @{ Template = '{{ var:missing | default("X") | lower }}' }
+            @{ Template = '{{ lower(var:missing | default("X")) }}' }
+            @{ Template = '{{ coalesce(var:missing | default(null), "x") }}' }
+            @{ Template = '{{ @if var:missing | default(true) }}x{{ @end }}' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive 'x'
+        }
+
+        It 'returns null for an optional variable' {
+            Invoke-Loom -Template '{{ var:missing | default(null) | isnull }},{{ coalesce(var:missing, var:other) | isnull }}' | Should-BeString -CaseSensitive 'True,True'
+        }
+
+        It 'throws for one not given directly to default or coalesce: <Template>' -ForEach @(
+            @{ Template = '{{ var:missing | upper | default("x") }}' }
+            @{ Template = '{{ default(var:missing | upper, "x") }}' }
+            @{ Template = '{{ coalesce(upper(var:missing), "x") }}' }
+            @{ Template = '{{ null | default(var:missing) }}' }
+            @{ Template = '{{ var:other | default(var:missing) }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+        }
+
+        It 'still throws for other mistakes before default: <Template>' -ForEach @(
+            @{ Template = '{{ var:missing(1) | default("x") }}'; Message = "Cannot provide arguments to property action 'var:missing'." }
+            @{ Template = '{{ var:missing | default }}'; Message = "The 'loom:default' action *" }
+            @{ Template = '{{ each:value | default("x") }}'; Message = "'each:value' can only be used inside a loop." }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'throws for a blocked variable, even with a fallback: <Template>' -ForEach @(
+            @{ Template = '{{ var:secret | default("x") }}' }
+            @{ Template = '{{ default(var:secret, "x") }}' }
+            @{ Template = '{{ coalesce(null, var:secret, "x") }}' }
+            @{ Template = '{{ hasvar("secret") }}' }
+        ) {
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name 'secret' -PassThru
+            { Invoke-Loom -Template $Template -Context $context } | Should-Throw -ExceptionMessage "Access to 'var:secret' is not allowed."
+        }
+
+        It 'throws for a blocked default' {
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'loom' -Name 'default' -PassThru
+            { Invoke-Loom -Template '{{ var:missing | default("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:default' is not allowed."
+        }
+
+        It "doesn't treat another namespace's default as a fallback" {
+            $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
+            Register-LoomAction -Context $context -Namespace 'custom' -Name 'default' -Type Filter -ScriptBlock { 'custom' } -NoPassThru
+            { Invoke-Loom -Template '{{ var:missing | custom:default }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+            { Invoke-Loom -Template '{{ custom:default(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+            { Invoke-Loom -Template '{{ var:missing | default }}' -Context $context -DefaultNamespace 'custom' } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+        }
+
+        It "reads a custom action in the var namespace" {
+            $context = New-LoomContext
+            Register-LoomAction -Context $context -Namespace 'var' -Name 'special' -Type Property -ScriptBlock { 'custom' } -NoPassThru
+            Invoke-Loom -Template '{{ var:special | default("x") }}' -Context $context | Should-BeString -CaseSensitive 'custom'
+        }
+    }
+
+    Context 'MissingVariable' {
+        It 'uses null for a missing variable' {
+            Invoke-Loom -Template '[{{ var:missing }}]{{ vars(["missing"]) }}{{ var:missing | upper | default("x") }}{{ hasvar("missing") }}' -MissingVariable Null | Should-BeString -CaseSensitive '[]{"missing":null}xFalse'
+        }
+
+        It 'throws with Error' {
+            { Invoke-Loom -Template '{{ var:missing }}' -MissingVariable Error } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+        }
+
+        It 'still throws for each outside a loop' {
+            { Invoke-Loom -Template '{{ each:index }}' -MissingVariable Null } | Should-Throw -ExceptionMessage "'each:index' can only be used inside a loop."
+        }
+
+        It 'throws for an unknown value' {
+            { Invoke-Loom -Template 'x' -MissingVariable 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
+        }
+    }
+
+    Context 'Hasvar' {
+        It 'returns whether a variable exists, including a null one' {
+            Invoke-Loom -Template '{{ hasvar("a") }},{{ "A" | hasvar }},{{ hasvar("n") }},{{ hasvar("b") }}' -Variables @{ a = 1; n = $null } | Should-BeString -CaseSensitive 'True,True,True,False'
+        }
+
+        It 'can be used as a condition' {
+            Invoke-Loom -Template '{{ @if hasvar("a") }}{{ var:a }}{{ @end }}{{ @if hasvar("b") | not }}none{{ @end }}' -Variables @{ a = 1 } | Should-BeString -CaseSensitive '1none'
+        }
+
+        It 'looks in every scope' {
+            Invoke-Loom -Template '{{ @foreach [1] }}{{ 1 | var("in"); hasvar("in"); hasvar("out") }}{{ @end }}{{ hasvar("in") }}' -Variables @{ out = 1 } | Should-BeString -CaseSensitive 'TrueTrueFalse'
+        }
+
+        It 'throws for <Name>' -ForEach @(
+            @{ Name = 'no name'; Template = '{{ hasvar }}'; Message = "The 'loom:hasvar' action *" }
+            @{ Name = 'null'; Template = '{{ hasvar(null) }}'; Message = "The 'loom:hasvar' action argument 1 can't be null." }
+            @{ Name = 'a number'; Template = '{{ hasvar(1) }}'; Message = "The 'loom:hasvar' action argument 1 must be *" }
+            @{ Name = 'an invalid name'; Template = '{{ hasvar("a-b") }}'; Message = "Invalid variable name: 'a-b'.*" }
+            @{ Name = 'an empty name'; Template = '{{ hasvar("") }}'; Message = "Invalid variable name: ''.*" }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+    }
+
+    Context 'Each outside a loop' {
+        It 'throws for each:<Name>' -ForEach @(
+            @{ Name = 'value' }
+            @{ Name = 'index' }
+        ) {
+            { Invoke-Loom -Template "{{ each:$Name }}" } | Should-Throw -ExceptionMessage "'each:$Name' can only be used inside a loop."
+            { Invoke-Loom -Template "{{ @foreach [1] }}{{ @end }}{{ each:$Name }}" } | Should-Throw -ExceptionMessage "'each:$Name' can only be used inside a loop."
+        }
+
+        It 'throws for each:value in a @while, even inside a @foreach' -ForEach @(
+            @{ Template = '{{ @while true }}{{ each:value }}{{ @end }}' }
+            @{ Template = '{{ @foreach [1] }}{{ @while true }}{{ each:value }}{{ @end }}{{ @end }}' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "'each:value' can't be used in a '@while' loop, which only has 'each:index'."
+        }
+
+        It 'keeps the item of a @foreach inside or around a @while' {
+            Invoke-Loom -Template '{{ 0 | var("i") }}{{ @foreach ["a"] }}{{ @while var:i | lt(2) }}{{ @foreach ["b"] }}{{ each:value }}{{ @end }}{{ var:i | int:add(1) | var("i") }}{{ @end }}{{ each:value }}{{ @end }}' | Should-BeString -CaseSensitive 'bba'
+        }
+
+        It 'allows an item that is null' {
+            Invoke-Loom -Template '{{ @foreach var:items }}[{{ each:value }}]{{ @end }}' -Variables @{ items = @('a', $null) } | Should-BeString -CaseSensitive '[a][]'
         }
     }
 
@@ -473,11 +630,11 @@ Describe 'Invoke-Loom' {
 
     Context 'Scopes' {
         It 'removes a variable created inside foreach once the loop ends' {
-            Invoke-Loom -Template '[{{ ["a", "b"] | foreach(each:value | var("last")); var:last }}]' | Should-BeString -CaseSensitive '[]'
+            Invoke-Loom -Template '[{{ ["a", "b"] | foreach(each:value | var("last")); hasvar("last") }}]' | Should-BeString -CaseSensitive '[False]'
         }
 
         It 'removes a variable created inside where once the loop ends' {
-            Invoke-Loom -Template '[{{ ["a", "b"] | where(each:value | var("last", true) | eq("a")) | var("kept"); var:last }}]' | Should-BeString -CaseSensitive '[]'
+            Invoke-Loom -Template '[{{ ["a", "b"] | where(each:value | var("last", true) | eq("a")) | var("kept"); hasvar("last") }}]' | Should-BeString -CaseSensitive '[False]'
         }
 
         It 'gives each item a new scope' {
@@ -507,7 +664,7 @@ Describe 'Invoke-Loom' {
         It 'closes the scope when the loop throws' {
             $context = New-LoomContext
             { Invoke-Loom -Template '{{ [1] | foreach(each:value | var("x") | int:add(1)) }}' -Context $context } | Should-Throw
-            Invoke-Loom -Template '[{{ var:x }}]' -Context $context | Should-BeString -CaseSensitive '[]'
+            Invoke-Loom -Template '[{{ hasvar("x") }}]' -Context $context | Should-BeString -CaseSensitive '[False]'
             $context.Scopes.Count | Should-Be 0
         }
 
@@ -544,7 +701,11 @@ Describe 'Invoke-Loom' {
         }
 
         It 'returns only the named variables, in the order given' {
-            Invoke-Loom -Template '{{ vars(["c", "a", "missing", "A"]) }}' -Variables @{ a = 1; b = 2; c = 3 } | Should-BeString -CaseSensitive '{"c":3,"a":1,"missing":null}'
+            Invoke-Loom -Template '{{ vars(["c", "a", "n", "A"]) }}' -Variables @{ a = 1; b = 2; c = 3; n = $null } | Should-BeString -CaseSensitive '{"c":3,"a":1,"n":null}'
+        }
+
+        It 'throws for a named variable that does not exist' {
+            { Invoke-Loom -Template '{{ vars(["a", "missing"]) }}' -Variables @{ a = 1 } } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
         }
 
         It 'takes the names from a pipeline or a variable' {
@@ -659,13 +820,13 @@ Describe 'Invoke-Loom' {
             @{ Call = 'template:include(var:p)' }
             @{ Call = 'template:include(var:p, vars)' }
         ) {
-            Invoke-Loom -Template "{{ $Call }}|{{ var:existing }}|{{ var:created }}" -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|old|'
+            Invoke-Loom -Template "{{ $Call }}|{{ var:existing }}|{{ hasvar('created') }}" -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'vars.txt'); existing = 'old' } | Should-BeString -CaseSensitive '[inner]|old|False'
         }
 
         It "doesn't see the parent's variables, including a loop's" {
             $variables = @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'hidden' }
-            Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables $variables | Should-BeString -CaseSensitive '/'
-            Invoke-Loom -Template '{{ @foreach [1] }}{{ "x" | var("name"); template:include(var:p) }}{{ @end }}' -IncludePath $include -Variables $variables | Should-BeString -CaseSensitive '/'
+            { Invoke-Loom -Template '{{ template:include(var:p) }}' -IncludePath $include -Variables $variables } | Should-Throw -ExceptionMessage "Variable 'name' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
+            { Invoke-Loom -Template '{{ @foreach [1] }}{{ "x" | var("name"); template:include(var:p) }}{{ @end }}' -IncludePath $include -Variables $variables } | Should-Throw -ExceptionMessage "Variable 'name' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
         }
 
         It 'sees every variable when passed vars' {
@@ -705,11 +866,13 @@ Describe 'Invoke-Loom' {
         }
 
         It "doesn't see the parent's other variables when passed values" {
-            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'hidden' } | Should-BeString -CaseSensitive 'passed/'
+            $variables = @{ p = (Get-IncludeFixture 'values/outer.txt'); other = 'hidden' }
+            { Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables $variables } | Should-Throw -ExceptionMessage "Variable 'other' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it."
+            Invoke-Loom -Template '{{ template:include(var:p, <name: "passed">) }}' -IncludePath $include -Variables $variables -MissingVariable Null | Should-BeString -CaseSensitive 'passed/'
         }
 
         It "doesn't keep the passed values after the include" {
-            Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 1>) }}[{{ var:item }}]' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/row.txt') } | Should-BeString -CaseSensitive '[a:1][]'
+            Invoke-Loom -Template '{{ template:include(var:p, <item: "a", index: 1>) }}[{{ hasvar("item") }}]' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'values/row.txt') } | Should-BeString -CaseSensitive '[a:1][False]'
         }
 
         It 'allows null and an empty dictionary for the values' {
@@ -722,7 +885,7 @@ Describe 'Invoke-Loom' {
         }
 
         It "doesn't give the included template the loop's values" {
-            Invoke-Loom -Template '{{ ["a", "b"] | foreach(template:include(var:p)) | join(",") }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'each.txt') } | Should-BeString -CaseSensitive '[|0],[|0]'
+            { Invoke-Loom -Template '{{ ["a", "b"] | foreach(template:include(var:p)) | join(",") }}' -IncludePath $include -Variables @{ p = (Get-IncludeFixture 'each.txt') } } | Should-Throw -ExceptionMessage "'each:value' can only be used inside a loop."
         }
 
         It 'throws for a template outside the template folder' {
@@ -936,7 +1099,7 @@ Describe 'Invoke-Loom' {
             @{ Name = 'an integer'; Template = '{{ 7 | as:array | length }}'; Expected = '1' }
             @{ Name = 'a string'; Template = '{{ "abc" | as:array | length }}'; Expected = '1' }
             @{ Name = 'a dictionary'; Template = '{{ var:user | as:array | length }}'; Expected = '1' }
-            @{ Name = 'null'; Template = '{{ var:missing | as:array | length }}'; Expected = '0' }
+            @{ Name = 'null'; Template = '{{ null | as:array | length }}'; Expected = '0' }
             @{ Name = 'an array'; Template = '{{ var:tags | as:array | length }}'; Expected = '2' }
             @{ Name = 'a single-item array'; Template = '{{ var:one | as:array | length }}'; Expected = '1' }
             @{ Name = 'a list'; Template = '{{ var:list | as:array | length }}'; Expected = '2' }
@@ -955,7 +1118,7 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a string'; Template = '{{ "abc" | is:array }}'; Expected = 'False' }
             @{ Name = 'a dictionary'; Template = '{{ var:user | is:array }}'; Expected = 'False' }
             @{ Name = 'an integer'; Template = '{{ 7 | is:array }}'; Expected = 'False' }
-            @{ Name = 'null'; Template = '{{ var:missing | is:array }}'; Expected = 'False' }
+            @{ Name = 'null'; Template = '{{ null | is:array }}'; Expected = 'False' }
         ) {
             Invoke-Loom -Template $Template -Variables $variables | Should-BeString -CaseSensitive $Expected
         }
@@ -1201,7 +1364,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for a null argument: <Template>' -ForEach @(
-            @{ Template = '{{ "x" | str:append(var:missing) }}'; Action = 'string:append' }
+            @{ Template = '{{ "x" | str:append(null) }}'; Action = 'string:append' }
             @{ Template = '{{ "x" | contains(null) }}'; Action = 'string:contains' }
             @{ Template = '{{ 1 | int:add(null) }}'; Action = 'int:add' }
         ) {
@@ -1209,18 +1372,18 @@ Describe 'Invoke-Loom' {
         }
 
         It 'accepts null where an action allows it' {
-            Invoke-Loom -Template '{{ var:missing | eq(null) }}|{{ var:x | contains(null) }}' -Variables @{ x = @('a', $null) } | Should-BeString -CaseSensitive 'True|True'
+            Invoke-Loom -Template '{{ null | eq(null) }}|{{ var:x | contains(null) }}' -Variables @{ x = @('a', $null) } | Should-BeString -CaseSensitive 'True|True'
         }
 
         It 'throws for a null value piped to a typed action: <Template>' -ForEach @(
-            @{ Template = '{{ var:missing | string:upper }}'; Action = 'string:upper' }
-            @{ Template = '{{ var:missing | int:add(1) }}'; Action = 'int:add' }
+            @{ Template = '{{ null | string:upper }}'; Action = 'string:upper' }
+            @{ Template = '{{ null | int:add(1) }}'; Action = 'int:add' }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action value can't be null."
         }
 
         It 'treats a null value as false in ternary' {
-            Invoke-Loom -Template '{{ var:missing | ternary("a", "b") }}' | Should-BeString -CaseSensitive 'b'
+            Invoke-Loom -Template '{{ null | ternary("a", "b") }}' | Should-BeString -CaseSensitive 'b'
         }
 
         It 'still throws for a ternary value that is not a bool' {
@@ -1254,7 +1417,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'returns the default for a null value' {
-            Invoke-Loom -Template '{{ var:missing | switch(<dev: 1>, "none") }}' | Should-BeString -CaseSensitive 'none'
+            Invoke-Loom -Template '{{ null | switch(<dev: 1>, "none") }}' | Should-BeString -CaseSensitive 'none'
         }
 
         It 'only evaluates the matching case of a dictionary literal' {
@@ -1289,7 +1452,7 @@ Describe 'Invoke-Loom' {
 
         It 'throws when no case matches and there is no default' {
             { Invoke-Loom -Template '{{ var:env | switch(<dev: 1>) }}' -Variables @{ env = 'qa' } } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for 'qa', and no default."
-            { Invoke-Loom -Template '{{ var:missing | switch(<dev: 1>) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for a null value, and no default."
+            { Invoke-Loom -Template '{{ null | switch(<dev: 1>) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for a null value, and no default."
         }
 
         It "doesn't use the LoomTemplateThrow error ID when no case matches" {
@@ -1391,7 +1554,7 @@ Describe 'Invoke-Loom' {
 
         It 'throws the message when an assert is <Name>' -ForEach @(
             @{ Name = 'false'; Template = '{{ false | assert("failed") }}' }
-            @{ Name = 'null'; Template = '{{ var:missing | assert("failed") }}' }
+            @{ Name = 'null'; Template = '{{ null | assert("failed") }}' }
             @{ Name = 'false, without a pipe'; Template = '{{ assert(false, "failed") }}' }
         ) {
             $err = Get-ThrowError $Template
@@ -1477,8 +1640,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'treats a null condition as false' {
-            Invoke-Loom -Template '{{ @if var:missing }}yes{{ @else }}no{{ @end }}' | Should-BeString -CaseSensitive 'no'
-            Invoke-Loom -Template '{{ @while var:missing }}x{{ @end }}done' | Should-BeString -CaseSensitive 'done'
+            Invoke-Loom -Template '{{ @if null }}yes{{ @else }}no{{ @end }}' | Should-BeString -CaseSensitive 'no'
+            Invoke-Loom -Template '{{ @while null }}x{{ @end }}done' | Should-BeString -CaseSensitive 'done'
         }
 
         It 'throws for a <Keyword> condition that is not a bool' -ForEach @(
@@ -1736,7 +1899,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when a property is used in a pipeline' {
-            { Invoke-Loom -Template '{{ var:x | var:y }}' } | Should-Throw -ExceptionMessage "Cannot use property action 'var:y' in a pipeline."
+            { Invoke-Loom -Template '{{ var:x | var:y }}' -Variables @{ x = 1 } } | Should-Throw -ExceptionMessage "Cannot use property action 'var:y' in a pipeline."
         }
 
         It 'throws when a property is given arguments' {
@@ -2080,6 +2243,23 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template "a`n {{- 1 }}" -Context $context | Should-BeString -CaseSensitive 'a1'
         }
 
+        It 'uses the missing variable setting of a supplied context' {
+            $context = New-LoomContext -MissingVariable Null
+            Invoke-Loom -Template '[{{ var:missing }}]' -Context $context | Should-BeString -CaseSensitive '[]'
+        }
+
+        It 'uses -MissingVariable over the setting of a supplied context, without changing the context' {
+            $context = New-LoomContext -MissingVariable Null
+            { Invoke-Loom -Template '{{ var:missing }}' -Context $context -MissingVariable Error } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+            $context.Defaults.MissingVariable | Should-BeString -CaseSensitive 'Null'
+        }
+
+        It 'throws for a missing variable with a supplied context without the setting' {
+            $context = New-LoomContext
+            $context.Defaults.Remove('MissingVariable')
+            { Invoke-Loom -Template '{{ var:missing }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+        }
+
         It 'uses the include folders of a supplied context' {
             $context = New-LoomContext -IncludePath (Join-Path $fixtures 'shared')
             $path = [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared/footer.txt')).Replace('\', '/')
@@ -2174,6 +2354,7 @@ Describe 'New-LoomContext' {
         $context.Defaults.MaxRangeSize | Should-Be 5000
         $context.Defaults.MaxIterations | Should-Be 100000
         $context.Defaults.TrimMode | Should-BeString -CaseSensitive 'All'
+        $context.Defaults.MissingVariable | Should-BeString -CaseSensitive 'Error'
         $context.Defaults.IncludePath.Length | Should-Be 0
     }
 
@@ -2243,6 +2424,11 @@ Describe 'New-LoomContext' {
             [System.IO.Path]::GetFullPath((Join-Path $fixtures 'include'))
             [System.IO.Path]::GetFullPath((Join-Path $fixtures 'shared'))
         )
+    }
+
+    It 'sets what happens for a missing variable' {
+        (New-LoomContext -MissingVariable Null).Defaults.MissingVariable | Should-BeString -CaseSensitive 'Null'
+        { New-LoomContext -MissingVariable 'Some' } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }
 
     It 'throws for an unknown trim mode' {
@@ -2546,7 +2732,7 @@ Describe 'Register-LoomAction' {
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock { 'x' } -NoPassThru
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -AllowNull) -ScriptBlock { $null -eq $Loom.Arguments[0] } -NoPassThru
 
-            { Invoke-Loom -Template '{{ "x" | custom:strict(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action argument 1 can't be null."
+            { Invoke-Loom -Template '{{ "x" | custom:strict(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action argument 1 can't be null."
             Invoke-Loom -Template '{{ "x" | custom:loose(null) }}' -Context $context | Should-BeString -CaseSensitive 'True'
         }
 
@@ -2616,20 +2802,20 @@ Describe 'Register-LoomAction' {
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } -NoPassThru
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
 
-            { Invoke-Loom -Template '{{ var:missing | custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action value can't be null."
-            Invoke-Loom -Template '{{ var:missing | custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            { Invoke-Loom -Template '{{ null | custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action value can't be null."
+            Invoke-Loom -Template '{{ null | custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
         }
 
         It 'allows a null value without a ValueType' {
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'any' -Type Filter -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
-            Invoke-Loom -Template '{{ var:missing | custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ null | custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True'
         }
 
         It 'uses the ValueType default only when there is no value at all' {
             Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -MaxArguments 1 -ValueType (New-LoomArgumentType -Type ([string]) -Default 'World') -ScriptBlock { "Hello, $($Loom.Value)!" } -NoPassThru
 
             Invoke-Loom -Template '{{ custom:greet }}|{{ "John" | custom:greet }}|{{ custom:greet("Jane") }}' -Context $context | Should-BeString -CaseSensitive 'Hello, World!|Hello, John!|Hello, Jane!'
-            { Invoke-Loom -Template '{{ var:missing | custom:greet }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:greet' action value can't be null."
+            { Invoke-Loom -Template '{{ null | custom:greet }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:greet' action value can't be null."
         }
 
         It 'keeps a single-item collection returned with the comma operator' {
