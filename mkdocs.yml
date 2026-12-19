@@ -86,6 +86,7 @@ nav:
       - Includes: Tutorials/Includes.md
       - Scripts: Tutorials/Scripts.md
       - Custom Actions: Tutorials/Custom-Actions.md
+      - Custom Statements: Tutorials/Custom-Statements.md
       - Security: Tutorials/Security.md
       - Namespaces:
           - string: Tutorials/Namespaces/String.md
@@ -111,13 +112,18 @@ nav:
       - Invoke-Loom: Functions/Invoke-Loom.md
       - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
       - Invoke-LoomAst: Functions/Invoke-LoomAst.md
+      - Invoke-LoomBody: Functions/Invoke-LoomBody.md
       - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
+      - New-LoomStatementBranch: Functions/New-LoomStatementBranch.md
+      - New-LoomStatementEnd: Functions/New-LoomStatementEnd.md
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomCollection: Functions/Register-LoomCollection.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
+      - Register-LoomStatement: Functions/Register-LoomStatement.md
       - Set-LoomVariable: Functions/Set-LoomVariable.md
       - Test-LoomVariable: Functions/Test-LoomVariable.md
       - Unregister-LoomAction: Functions/Unregister-LoomAction.md
       - Unregister-LoomCollection: Functions/Unregister-LoomCollection.md
       - Unregister-LoomNamespace: Functions/Unregister-LoomNamespace.md
+      - Unregister-LoomStatement: Functions/Unregister-LoomStatement.md

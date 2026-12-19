@@ -1,12 +1,25 @@
 # Invoke-LoomArgument
 
 ## SYNOPSIS
-Evaluates a lazy argument inside a Loom action.
+Evaluates an argument inside a Loom action or statement.
 
 ## SYNTAX
 
+### Index (Default)
 ```powershell
-Invoke-LoomArgument [-Loom] <Hashtable> [-Index] <Int32> [-NewScope]
+Invoke-LoomArgument -Loom <Hashtable> -Index <Int32> [-NewScope]
+ [<CommonParameters>]
+```
+
+### Branch
+```powershell
+Invoke-LoomArgument -Loom <Hashtable> -Branch <Object> [-NewScope]
+ [<CommonParameters>]
+```
+
+### End
+```powershell
+Invoke-LoomArgument -Loom <Hashtable> [-End] [-NewScope]
  [<CommonParameters>]
 ```
 
@@ -22,6 +35,9 @@ An argument that isn't lazy has already been evaluated, so its value is returned
 An argument that wasn't
 supplied, and has no default, returns $null.
 
+In a statement, from Register-LoomStatement, it also evaluates the argument of a branch or of the statement's end.
+These are never evaluated before the script block runs.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
@@ -35,10 +51,21 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
 }
 ```
 
+### EXAMPLE 2
+```powershell
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'loop' -End (
+    New-LoomStatementEnd -Name 'until' -ArgumentType (New-LoomArgumentType -Type ([bool]))
+) -ScriptBlock {
+    do {
+        Invoke-LoomBody -Loom $Loom -NewScope
+    } until (Invoke-LoomArgument -Loom $Loom -End)
+}
+```
+
 ## PARAMETERS
 
 ### -Loom
-The $Loom hashtable of the running action.
+The $Loom hashtable of the running action or statement.
 
 ```yaml
 Type: Hashtable
@@ -46,7 +73,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: True
-Position: 1
+Position: Named
 Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -54,15 +81,50 @@ Accept wildcard characters: False
 
 ### -Index
 The position of the argument, from 0.
+A statement only has one.
 
 ```yaml
 Type: Int32
-Parameter Sets: (All)
+Parameter Sets: Index
 Aliases:
 
 Required: True
-Position: 2
+Position: Named
 Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Branch
+In a statement, the branch whose argument to evaluate: an entry of $Loom.Branches, or a branch's name for the first one
+with that name.
+Returns $null if the template doesn't have the branch, or the branch takes no argument.
+
+```yaml
+Type: Object
+Parameter Sets: Branch
+Aliases:
+
+Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -End
+In a statement, evaluates the argument of its end.
+It can read the variables of the last section that was rendered with
+Invoke-LoomBody, even those in a new scope.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: End
+Aliases:
+
+Required: True
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

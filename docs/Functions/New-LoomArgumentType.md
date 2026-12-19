@@ -1,7 +1,7 @@
 # New-LoomArgumentType
 
 ## SYNOPSIS
-Creates the rules for one argument of a Loom action.
+Creates the rules for one argument of a Loom action or statement.
 
 ## SYNTAX
 
@@ -14,6 +14,8 @@ New-LoomArgumentType [[-Type] <Type[]>] [[-Default] <Object>] [-AllowNull] [-Laz
 Creates the rules for one argument of an action, for Register-LoomAction's ArgumentType parameter, which takes one
 entry per argument position.
 The last entry also applies to any arguments after it.
+It's also used for the argument of
+a statement, and of its branches and end, with Register-LoomStatement, New-LoomStatementBranch and New-LoomStatementEnd.
 
 By default, an argument can be any type, can't be null, must be supplied (within the action's MinArguments), and is
 evaluated before the action runs, so $Loom.Arguments holds its value.

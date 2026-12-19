@@ -170,14 +170,19 @@ function Push-LoomScope {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Context,
+
+        # the scope's variables
+        [Parameter()]
+        [hashtable]
+        $Scope = @{}
     )
 
     if ($null -eq $Context.Scopes) {
         $Context.Scopes = [System.Collections.Generic.List[hashtable]]::new()
     }
 
-    $Context.Scopes.Add(@{})
+    $Context.Scopes.Add($Scope)
 }
 
 function Pop-LoomScope {

@@ -4,7 +4,7 @@
 #   built-in "loom" one (src/Private/Builtin.ps1) unless it's changed. Other collections are never searched, so a new
 #   built-in can't change what an existing template runs. An unknown namespace's error only suggests them.
 # - $context.Collections holds the custom collections. Each is @{ LoomType; Name; Extends; Namespaces; Aliases;
-#   Collections }, where Collections is $context.Collections itself, as namespaces are registered without a context. Each
+#   Statements; Collections }, where Collections is $context.Collections itself, as namespaces are registered without a context. Each
 #   namespace in it is @{ LoomType; Name; Collection; FullName; Extends; Actions }. Get-LoomCollection and Get-LoomNamespace
 #   return these live, and the Register- functions take them from the pipeline. LoomType is how Assert-LoomTable tells
 #   them apart, as they and contexts are all hashtables.
@@ -42,6 +42,7 @@ function New-LoomCollectionTable {
         Extends     = $Extends
         Namespaces  = @{}
         Aliases     = @{}
+        Statements  = [ordered]@{}
         Collections = $Collections
     }
 }

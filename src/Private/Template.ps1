@@ -284,7 +284,7 @@ function Get-LoomTemplateNode {
     # tokenise the template, then build its tree of statements (src/Private/Statements.ps1) - checking its structure
     # and parsing every expression, before anything renders
     $tokens = Get-LoomTemplateToken -Template $Template -TrimMode $Context.Defaults.TrimMode -AsScript:$AsScript
-    return , (ConvertTo-LoomTemplateNode -Tokens $tokens -MaxDepth $Context.Defaults.Depth)
+    return , (ConvertTo-LoomTemplateNode -Tokens $tokens -Context $Context)
 }
 
 function Invoke-LoomTemplate {

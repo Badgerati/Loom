@@ -60,6 +60,8 @@ $context | Approve-LoomNamespace -Collection 'acme' -Namespace 'text'
 
 Rules apply to where an action comes from. If `acme.text` [extends](Custom-Actions.md#extending) `string`, denying `string` also blocks the actions `acme.text` gets from it. Replacing a built-in action doesn't block the original, which a template can still run as `loom.string:upper`: deny that one too if it matters. `-DefaultCollection` doesn't change which collection a rule is for.
 
+[Custom statements](Custom-Statements.md), such as `@acme.retry`, need their whole collection to be allowed: denying `acme` blocks them, and once anything is approved, `acme` itself has to be. Denying `loom` blocks the [built-in statements](Statements.md), such as `@if`, along with the built-in actions, but they don't need approving.
+
 Rules stay when a collection, namespace or action is removed, and apply again if it's registered again.
 
 ### Names
