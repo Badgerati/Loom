@@ -156,8 +156,8 @@ Accept wildcard characters: False
 ```
 
 ### -MaxIterations
-The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
-the "foreach" and "where" actions, including in included templates.
+The maximum number of loop passes in one call, counted across every loop: the "@for", "@foreach", "@while" and
+"@do" statements, and the "foreach" and "where" actions, including in included templates.
 A template that runs more throws an error, so a
 loop that never ends, or nested loops, can't hang the caller.
 The default is 100000.

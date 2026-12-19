@@ -25,7 +25,7 @@ function Register-LoomActionEachProperty {
         # a null item still has the key, so only a missing key is an error
         if (!$Loom.Metadata.ContainsKey('Value')) {
             if ($Loom.Metadata.ContainsKey('Index')) {
-                throw "'each:value' can't be used in a '@while' loop, which only has 'each:index'."
+                throw "'each:value' can't be used in a '@while' or '@do' loop, which only has 'each:index'."
             }
 
             throw "'each:value' can only be used inside a loop."

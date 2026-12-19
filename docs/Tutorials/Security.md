@@ -120,7 +120,7 @@ These are set with parameters on [New-LoomContext](../Functions/New-LoomContext.
 | `-RegexTimeout` | Milliseconds a regex [match](Namespaces/String.md#inspecting) can take | 1000 |
 | `-MaxStringLength` | Characters built by `repeat`, `indent` and `string:random` | 500,000 |
 | `-MaxRangeSize` | Items built by `int:range` and `double:range` | 5,000 |
-| `-MaxIterations` | Loop passes in one call, across every `@foreach`, `@while`, `foreach` and `where` | 100,000 |
+| `-MaxIterations` | Loop passes in one call, across every `@for`, `@foreach`, `@while`, `@do`, `foreach` and `where` | 100,000 |
 
 Going over a limit throws an error.
 

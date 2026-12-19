@@ -572,11 +572,13 @@ Describe 'Invoke-Loom' {
             { Invoke-Loom -Template "{{ @foreach [1] }}{{ @end }}{{ each:$Name }}" } | Should-Throw -ExceptionMessage "'each:$Name' can only be used inside a loop."
         }
 
-        It 'throws for each:value in a @while, even inside a @foreach' -ForEach @(
+        It 'throws for each:value in a @while or @do, even inside a @foreach' -ForEach @(
             @{ Template = '{{ @while true }}{{ each:value }}{{ @end }}' }
+            @{ Template = '{{ @do }}{{ each:value }}{{ @until true }}' }
+            @{ Template = '{{ @foreach [1] }}{{ @do }}{{ @until each:value | eq(1) }}{{ @end }}' }
             @{ Template = '{{ @foreach [1] }}{{ @while true }}{{ each:value }}{{ @end }}{{ @end }}' }
         ) {
-            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "'each:value' can't be used in a '@while' loop, which only has 'each:index'."
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "'each:value' can't be used in a '@while' or '@do' loop, which only has 'each:index'."
         }
 
         It 'keeps the item of a @foreach inside or around a @while' {
@@ -1635,6 +1637,72 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ 0 | var("c") }}{{ @while var:c | lt(3) }}{{ each:index }}{{ var:c | int:add(1) | var("c") }}{{ @end }}' | Should-BeString -CaseSensitive '012'
         }
 
+        It 'loops over an array with @for, reading the item by name' {
+            Invoke-Loom -Template '{{ @for x in ["a", "b"] }}{{ var:x }}{{ each:value }}{{ each:index }}{{ @end }}' | Should-BeString -CaseSensitive 'aa0bb1'
+            Invoke-Loom -Template 'a{{ @FOR x IN [] }}b{{ @end }}c' | Should-BeString -CaseSensitive 'ac'
+        }
+
+        It 'reads the item of an outer @for by name' {
+            Invoke-Loom -Template '{{ @for x in ["a", "b"] }}{{ @for y in [1, 2] }}{{ var:x }}{{ var:y }} {{ @end }}{{ @end }}' | Should-BeString -CaseSensitive 'a1 a2 b1 b2 '
+        }
+
+        It 'hides an outer variable with the same name in @for, without changing it' {
+            Invoke-Loom -Template '{{ @for x in [1, 2] }}{{ var:x }}{{ "changed" | var("x") }}{{ var:x }}{{ @end }}{{ var:x }}' -Variables @{ x = 'outer' } | Should-BeString -CaseSensitive '1changed2changedouter'
+            Invoke-Loom -Template '{{ @for x in var:x }}{{ var:x }}{{ @end }}{{ var:x | length }}' -Variables @{ x = @('a', 'b') } | Should-BeString -CaseSensitive 'ab2'
+        }
+
+        It 'removes the @for variable after the loop' {
+            Invoke-Loom -Template '{{ @for x in [1] }}{{ @end }}{{ hasvar("x") }}' | Should-BeString -CaseSensitive 'False'
+        }
+
+        It 'keeps null, array and dictionary items whole in @for' {
+            Invoke-Loom -Template '{{ @for x in var:items }}{{ var:x | isnull }}{{ @end }}' -Variables @{ items = @($null, 1) } | Should-BeString -CaseSensitive 'TrueFalse'
+            Invoke-Loom -Template '{{ @for x in [[1], [2, 3]] }}{{ var:x | length }}{{ @end }}' | Should-BeString -CaseSensitive '12'
+            Invoke-Loom -Template '{{ @for x in [<a: 1>, <a: 2>] }}{{ var:x | dict:get("a") }}{{ @end }}' | Should-BeString -CaseSensitive '12'
+        }
+
+        It 'reads a @for over several lines, with "in" in the array' {
+            Invoke-Loom -Template "{{ @for x`n  in`n  ['a in b',`n 'c'] }}{{ var:x }};{{ @end }}" | Should-BeString -CaseSensitive 'a in b;c;'
+        }
+
+        It 'throws when @for is given a value that is not an array' {
+            { Invoke-Loom -Template '{{ @for x in "abc" }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' statement on line 1 must loop over an ``[array``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ @for x in null }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' statement on line 1 must loop over an ``[array``], but got ``[null``]."
+        }
+
+        It 'repeats @do until its condition is true' {
+            Invoke-Loom -Template '{{ 0 | var("c") }}{{ @do }}{{ each:index }}{{ var:c | int:add(1) | var("c") }}{{ @until var:c | ge(3) }}' | Should-BeString -CaseSensitive '012'
+        }
+
+        It 'runs @do at least once' {
+            Invoke-Loom -Template '{{ @do }}x{{ @until true }}' | Should-BeString -CaseSensitive 'x'
+        }
+
+        It 'reads variables and each:index of the pass in @until' {
+            Invoke-Loom -Template '{{ @do }}{{ each:index | int:multiply(2) | var("d") }}{{ var:d }}{{ @until var:d | ge(4) }}{{ hasvar("d") }}' | Should-BeString -CaseSensitive '024False'
+            Invoke-Loom -Template '{{ @do }}x{{ @until each:index | eq(2) }}' | Should-BeString -CaseSensitive 'xxx'
+        }
+
+        It 'treats a null @until condition as false' {
+            { Invoke-Loom -Template '{{ @do }}x{{ @until null }}' -MaxIterations 5 } | Should-Throw -ExceptionMessage 'The template ran more than 5 loop iterations (MaxIterations).'
+        }
+
+        It 'names the line of @until for a condition that is not a bool' {
+            { Invoke-Loom -Template "{{ @do }}`nx`n{{ @until 'a' }}" } | Should-Throw -ExceptionMessage "The '@until' condition on line 3 must be ``[bool``], but got ``[string``]."
+        }
+
+        It 'nests @do blocks, and other blocks inside them' {
+            Invoke-Loom -Template '{{ @do }}a{{ @do }}b{{ @until each:index | eq(1) }}{{ @if each:index | eq(0) }}c{{ @end }}{{ @until each:index | eq(1) }}' | Should-BeString -CaseSensitive 'abbcabb'
+        }
+
+        It 'removes the lines of @for and @do statements that stand alone' {
+            Invoke-Loom -Template "{{ @for x in [1, 2] }}`n- {{ var:x }}`n{{ @end }}`n{{ @do }}`nb`n{{ @until true }}`nc" | Should-BeString -CaseSensitive "- 1`n- 2`nb`nc"
+        }
+
+        It 'runs @for and @do in a script' {
+            Invoke-Loom -Template '@for x in [1, 2]; var:x; @end; @do; "a"; @until each:index | eq(1)' -AsScript | Should-BeString -CaseSensitive '12aa'
+        }
+
         It 'chooses the <Name> with @if' -ForEach @(
             @{ Name = 'if branch'; X = $true; Y = $true; Expected = 'x' }
             @{ Name = 'elseif branch'; X = $false; Y = $true; Expected = 'y' }
@@ -1656,6 +1724,7 @@ Describe 'Invoke-Loom' {
             @{ Keyword = 'if'; Template = '{{ @if 1 }}x{{ @end }}' }
             @{ Keyword = 'elseif'; Template = '{{ @if false }}x{{ @elseif "yes" }}y{{ @end }}' }
             @{ Keyword = 'while'; Template = '{{ @while 1 }}x{{ @end }}' }
+            @{ Keyword = 'until'; Template = '{{ @do }}x{{ @until 1 }}' }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '@$Keyword' condition on line 1 must be ``[bool``], but got ``[*``]."
         }
@@ -1747,7 +1816,19 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a second @else'; Template = "{{ @if true }}`n{{ @else }}`n{{ @else }}`n{{ @end }}"; Message = "The '@if' block on line 1 has more than one '@else' (line 3)." }
             @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 comes after the '@else' of the '@if' block on line 1." }
             @{ Name = 'a block with no @end'; Template = "a`n`n{{ @while false }}"; Message = "The '@while' block on line 3 has no '@end'." }
-            @{ Name = 'an unknown statement'; Template = '{{ @for [1] }}'; Message = "Unknown statement '@for' on line 1. Statements are @foreach, @while, @if, @elseif, @else and @end." }
+            @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end." }
+            @{ Name = 'a @for with nothing after it'; Template = '{{ @for }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for'." }
+            @{ Name = 'a @for with no name'; Template = '{{ @for var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for var:x'." }
+            @{ Name = 'a @for with no array'; Template = '{{ @for x in }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for x in'." }
+            @{ Name = 'a @for with two names'; Template = '{{ @for a, b in var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for a, b in var:x'." }
+            @{ Name = 'a @for with an invalid name'; Template = "a`n{{ @for my-item in var:x }}{{ @end }}"; Message = "The '@for' statement on line 2 has an invalid variable name: 'my-item'. Names can only have letters, digits and '_'." }
+            @{ Name = 'a @for with no @end'; Template = '{{ @for x in [1] }}'; Message = "The '@for' block on line 1 has no '@end'." }
+            @{ Name = 'a @do with a value'; Template = '{{ @do true }}{{ @until true }}'; Message = "The '@do' statement on line 1 can't have anything after it: '@do true'." }
+            @{ Name = 'a @do with no @until'; Template = "a`n{{ @do }}"; Message = "The '@do' block on line 2 has no '@until'." }
+            @{ Name = 'a @do closed by @end'; Template = "{{ @do }}`n{{ @end }}"; Message = "The '@do' block on line 1 must end with '@until', not '@end' (line 2)." }
+            @{ Name = 'an @until with no block'; Template = '{{ @until true }}'; Message = "The '@until' statement on line 1 has no '@do' block to end." }
+            @{ Name = 'an @until closing another block'; Template = "{{ @do }}`n{{ @if true }}`n{{ @until true }}"; Message = "The '@if' block on line 2 must end with '@end', not '@until' (line 3)." }
+            @{ Name = 'an @until with no condition'; Template = '{{ @do }}{{ @until }}'; Message = "The '@until' statement on line 1 needs a condition." }
             @{ Name = 'an @if with no condition'; Template = '{{ @if }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a condition." }
             @{ Name = 'an @foreach with no value'; Template = '{{ @foreach }}{{ @end }}'; Message = "The '@foreach' statement on line 1 needs a value to loop over." }
             @{ Name = 'a condition with no space'; Template = '{{ @if(true) }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a space after '@if': '@if(true)'." }
@@ -1774,6 +1855,11 @@ Describe 'Invoke-Loom' {
 
         It 'throws for a @while that never ends' {
             { Invoke-Loom -Template '{{ @while true }}{{ @end }}' -MaxIterations 50 } | Should-Throw -ExceptionMessage 'The template ran more than 50 loop iterations (MaxIterations).'
+        }
+
+        It 'counts the passes of @for and @do' {
+            Invoke-Loom -Template '{{ @for x in [1, 2] }}x{{ @end }}{{ @do }}y{{ @until true }}' -MaxIterations 3 | Should-BeString -CaseSensitive 'xxy'
+            { Invoke-Loom -Template '{{ @for x in [1, 2] }}x{{ @end }}{{ @do }}y{{ @until true }}' -MaxIterations 2 } | Should-Throw -ExceptionMessage 'The template ran more than 2 loop iterations (MaxIterations).'
         }
 
         It 'counts every pass of nested loops against one budget' {

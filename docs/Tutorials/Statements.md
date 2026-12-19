@@ -1,15 +1,18 @@
 # Statements
 
-Control statements choose or repeat parts of a template: whole lines and sections, not just values. They start with `@`, and each block ends with `@end`:
+Control statements choose or repeat parts of a template: whole lines and sections, not just values. They start with `@`, and each block ends with `@end`, or `@until` for `@do`:
 
 | Statement | Does |
 |---|---|
 | `@if <condition>` | Outputs its section when the condition is `True` |
 | `@elseif <condition>` | Checked when the conditions before it were all `False` |
 | `@else` | Outputs its section when no condition was `True` |
-| `@foreach <array>` | Outputs its section once for each item |
+| `@for <name> in <array>` | Outputs its section once for each item, as a named variable |
+| `@foreach <array>` | The same, without a name |
 | `@while <condition>` | Outputs its section while the condition is `True` |
-| `@end` | Ends the innermost `@if`, `@foreach` or `@while` |
+| `@do` | Outputs its section at least once, until the condition of its `@until` is `True` |
+| `@until <condition>` | Ends the innermost `@do` |
+| `@end` | Ends the innermost `@if`, `@for`, `@foreach` or `@while` |
 
 Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too.
 
@@ -48,6 +51,37 @@ $template | Invoke-Loom -Variables @{ env = 'test' }
 - A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `False`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values. To check whether a variable exists, use [hasvar](Variables.md#missing-variables).
 - Use `@elseif`, not `@else if`.
 - Variables set inside an `@if` section are kept after it.
+
+## For
+
+Outputs its section once for each item of an array, with the item in a variable:
+
+```powershell
+$template = @'
+{{ @for team in var:teams }}
+{{ var:team | dict:get("name") }}:
+{{ @for person in var:team | dict:get("people") }}
+- {{ var:person }} ({{ var:team | dict:get("name") }})
+{{ @end }}
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{
+    teams = @(
+        @{ name = 'ops'; people = @('Ann', 'Bob') }
+        @{ name = 'web'; people = @('Cat') }
+    )
+}
+# ops:
+# - Ann (ops)
+# - Bob (ops)
+# web:
+# - Cat (web)
+```
+
+- Everything below for `@foreach` applies too, including `each:value` and `each:index`.
+- The variable only exists inside the loop. One outside with the same name is hidden, not changed.
+- The name can only have letters, digits and `_`.
 
 ## Foreach
 
@@ -96,6 +130,29 @@ $template | Invoke-Loom -Variables @{ n = 1 }
 - `each:index` is the pass number, starting at 0. There's no item, so `each:value` throws.
 - Each pass gets its own variable scope, like `@foreach`, so update a variable that already exists, as `n` above.
 
+## Do
+
+Outputs its section, then checks the condition of its `@until`, and repeats until that's `True`. So it always runs at least once:
+
+```powershell
+$template = @'
+{{ @do }}
+{{ var:n }}{{ var:n | int:multiply(2) | var("n") }}
+{{ @until var:n | gt(5) }}
+'@
+
+$template | Invoke-Loom -Variables @{ n = 1 }
+# 1
+# 2
+# 4
+
+$template | Invoke-Loom -Variables @{ n = 100 }
+# 100
+```
+
+- It ends with `@until`, not `@end`.
+- `each:index`, `each:value` and the variable scope work as in `@while`, but `@until` can also read variables created during the pass.
+
 ## Lines and Whitespace
 
 A block that holds only statements, alone on its line apart from spaces and tabs, removes that whole line, line break included. So the statements above leave no blank lines behind, even when indented.
@@ -129,7 +186,7 @@ In a [script](Scripts.md), every statement is separated by `;`:
 
 ## Loop Limit
 
-Every loop pass in one call counts against a limit of 100,000, across all loops: `@foreach`, `@while`, and the `foreach` and `where` actions, including in included templates. This stops a loop that never ends, or nested loops, from hanging the caller:
+Every loop pass in one call counts against a limit of 100,000, across all loops: `@for`, `@foreach`, `@while`, `@do`, and the `foreach` and `where` actions, including in included templates. This stops a loop that never ends, or nested loops, from hanging the caller:
 
 ```powershell
 '{{ @while true }}x{{ @end }}' | Invoke-Loom -MaxIterations 1000
@@ -150,11 +207,12 @@ The whole template is checked before anything is output, so a mistake in a secti
 - `{{ @end }}` with nothing open: `The '@end' statement on line 1 has no block to end.`
 - `{{ @if "yes" }}`: `The '@if' condition on line 1 must be [bool], but got [string].`
 - `{{ @foreach var:name }}` for a string: `The '@foreach' statement on line 1 must loop over an [array], but got [string].`
-- `{{ @for ... }}`: `Unknown statement '@for' on line 1. Statements are @foreach, @while, @if, @elseif, @else and @end.`
+- `{{ @do }}` closed by `@end`: `The '@do' block on line 1 must end with '@until', not '@end' (line 1).`
+- `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end.`
 - Blocks nested deeper than [-Depth](Template-Syntax.md#nesting-depth) throw, and each block is one level.
 
 ## Tips
 
 * 🧹 A line holding only an expression that outputs nothing, like setting a variable, still leaves its line break. Set it on a line that outputs something, pass it in with `-Variables`, or add a trim marker.
-* 🔁 To use an outer loop's item inside an inner loop, save it first: `{{ each:value | var("server") }}`.
+* 🔁 To use an outer loop's item inside an inner loop, name it with `@for`.
 * 🧩 Combine with [includes](Includes.md) to render a partial for each item.
