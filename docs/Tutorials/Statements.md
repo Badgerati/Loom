@@ -14,7 +14,7 @@ Control statements choose or repeat parts of a template: whole lines and section
 | `@until <condition>` | Ends the innermost `@do` |
 | `@end` | Ends the innermost `@if`, `@for`, `@foreach` or `@while` |
 
-Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too.
+Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too. You can also add [your own](Custom-Statements.md).
 
 ## If
 
@@ -205,8 +205,8 @@ The whole template is checked before anything is output, so a mistake in a secti
 ```
 
 - `{{ @end }}` with nothing open: `The '@end' statement on line 1 has no block to end.`
-- `{{ @if "yes" }}`: `The '@if' condition on line 1 must be [bool], but got [string].`
-- `{{ @foreach var:name }}` for a string: `The '@foreach' statement on line 1 must loop over an [array], but got [string].`
+- `{{ @if "yes" }}`: `The '@if' argument on line 1 must be [bool], but got [string].`
+- `{{ @foreach var:name }}` for a string: `The '@foreach' argument on line 1 must be [array], but got [string].`
 - `{{ @do }}` closed by `@end`: `The '@do' block on line 1 must end with '@until', not '@end' (line 1).`
 - `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end.`
 - Blocks nested deeper than [-Depth](Template-Syntax.md#nesting-depth) throw, and each block is one level.

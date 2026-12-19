@@ -12,6 +12,7 @@ function Get-LoomBuiltinCollection {
     if ($null -eq $script:LoomBuiltin) {
         $collection = New-LoomCollectionTable -Name 'loom'
         Register-LoomActionInbuilt -Collection $collection
+        Register-LoomStatementInbuilt -Collection $collection
         $script:LoomBuiltin = $collection
     }
 
@@ -40,4 +41,16 @@ function Register-LoomActionInbuilt {
 
     Register-LoomActionAs -Collection $Collection
     Register-LoomActionIs -Collection $Collection
+}
+
+function Register-LoomStatementInbuilt {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Collection
+    )
+
+    # the order here is the order they're listed in errors
+    Register-LoomStatementLoop -Collection $Collection
+    Register-LoomStatementIf -Collection $Collection
 }

@@ -88,4 +88,4 @@ Invoke-Loom -Path ./greeting.txt -Variables $variables -OutFile ./greeting.out.t
 
 - 📖 [Template Syntax](Tutorials/Template-Syntax.md): literals, pipelines and actions.
 - 🧰 [Namespaces](Tutorials/Namespaces/String.md): every built-in action, by namespace.
-- 🔌 [Custom Actions](Tutorials/Custom-Actions.md): add your own.
+- 🔌 [Custom Actions](Tutorials/Custom-Actions.md) and [Custom Statements](Tutorials/Custom-Statements.md): add your own.

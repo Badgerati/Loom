@@ -578,7 +578,7 @@ Describe 'Invoke-Loom' {
             @{ Template = '{{ @foreach [1] }}{{ @do }}{{ @until each:value | eq(1) }}{{ @end }}' }
             @{ Template = '{{ @foreach [1] }}{{ @while true }}{{ each:value }}{{ @end }}{{ @end }}' }
         ) {
-            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "'each:value' can't be used in a '@while' or '@do' loop, which only has 'each:index'."
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "'each:value' can't be used in a loop that only has 'each:index', such as '@while' or '@do'."
         }
 
         It 'keeps the item of a @foreach inside or around a @while' {
@@ -1611,9 +1611,12 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a string'; Value = '"abc"'; Type = 'string' }
             @{ Name = 'an int'; Value = '3'; Type = 'int' }
             @{ Name = 'a dictionary'; Value = '<a: 1>'; Type = 'dict' }
-            @{ Name = 'null'; Value = 'null'; Type = 'null' }
         ) {
-            { Invoke-Loom -Template "{{ @foreach $Value }}x{{ @end }}" } | Should-Throw -ExceptionMessage "The '@foreach' statement on line 1 must loop over an ``[array``], but got ``[$Type``]."
+            { Invoke-Loom -Template "{{ @foreach $Value }}x{{ @end }}" } | Should-Throw -ExceptionMessage "The '@foreach' argument on line 1 must be ``[array``], but got ``[$Type``]."
+        }
+
+        It 'throws when @foreach is given null' {
+            { Invoke-Loom -Template '{{ @foreach null }}x{{ @end }}' } | Should-Throw -ExceptionMessage "The '@foreach' argument on line 1 can't be null."
         }
 
         It 'throws when the <_> action is given a value that is not an array' -ForEach @('foreach', 'where') {
@@ -1666,8 +1669,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when @for is given a value that is not an array' {
-            { Invoke-Loom -Template '{{ @for x in "abc" }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' statement on line 1 must loop over an ``[array``], but got ``[string``]."
-            { Invoke-Loom -Template '{{ @for x in null }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' statement on line 1 must loop over an ``[array``], but got ``[null``]."
+            { Invoke-Loom -Template '{{ @for x in "abc" }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' argument on line 1 must be ``[array``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ @for x in null }}{{ @end }}' } | Should-Throw -ExceptionMessage "The '@for' argument on line 1 can't be null."
         }
 
         It 'repeats @do until its condition is true' {
@@ -1688,7 +1691,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'names the line of @until for a condition that is not a bool' {
-            { Invoke-Loom -Template "{{ @do }}`nx`n{{ @until 'a' }}" } | Should-Throw -ExceptionMessage "The '@until' condition on line 3 must be ``[bool``], but got ``[string``]."
+            { Invoke-Loom -Template "{{ @do }}`nx`n{{ @until 'a' }}" } | Should-Throw -ExceptionMessage "The '@until' argument on line 3 must be ``[bool``], but got ``[string``]."
         }
 
         It 'nests @do blocks, and other blocks inside them' {
@@ -1726,7 +1729,7 @@ Describe 'Invoke-Loom' {
             @{ Keyword = 'while'; Template = '{{ @while 1 }}x{{ @end }}' }
             @{ Keyword = 'until'; Template = '{{ @do }}x{{ @until 1 }}' }
         ) {
-            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '@$Keyword' condition on line 1 must be ``[bool``], but got ``[*``]."
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '@$Keyword' argument on line 1 must be ``[bool``], but got ``[*``]."
         }
 
         It 'only evaluates the branch that matches' {
@@ -1814,13 +1817,13 @@ Describe 'Invoke-Loom' {
             @{ Name = 'an @else outside @if'; Template = '{{ @foreach [1] }}{{ @else }}{{ @end }}'; Message = "The '@else' statement on line 1 isn't inside an '@if' block." }
             @{ Name = 'an @elseif outside @if'; Template = '{{ @elseif true }}'; Message = "The '@elseif' statement on line 1 isn't inside an '@if' block." }
             @{ Name = 'a second @else'; Template = "{{ @if true }}`n{{ @else }}`n{{ @else }}`n{{ @end }}"; Message = "The '@if' block on line 1 has more than one '@else' (line 3)." }
-            @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 comes after the '@else' of the '@if' block on line 1." }
+            @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 must come before the '@else' on line 1, in the '@if' block on line 1." }
             @{ Name = 'a block with no @end'; Template = "a`n`n{{ @while false }}"; Message = "The '@while' block on line 3 has no '@end'." }
             @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end." }
-            @{ Name = 'a @for with nothing after it'; Template = '{{ @for }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for'." }
-            @{ Name = 'a @for with no name'; Template = '{{ @for var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for var:x'." }
-            @{ Name = 'a @for with no array'; Template = '{{ @for x in }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for x in'." }
-            @{ Name = 'a @for with two names'; Template = '{{ @for a, b in var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in array': '@for a, b in var:x'." }
+            @{ Name = 'a @for with nothing after it'; Template = '{{ @for }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for'." }
+            @{ Name = 'a @for with no name'; Template = '{{ @for var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for var:x'." }
+            @{ Name = 'a @for with no array'; Template = '{{ @for x in }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for x in'." }
+            @{ Name = 'a @for with two names'; Template = '{{ @for a, b in var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for a, b in var:x'." }
             @{ Name = 'a @for with an invalid name'; Template = "a`n{{ @for my-item in var:x }}{{ @end }}"; Message = "The '@for' statement on line 2 has an invalid variable name: 'my-item'. Names can only have letters, digits and '_'." }
             @{ Name = 'a @for with no @end'; Template = '{{ @for x in [1] }}'; Message = "The '@for' block on line 1 has no '@end'." }
             @{ Name = 'a @do with a value'; Template = '{{ @do true }}{{ @until true }}'; Message = "The '@do' statement on line 1 can't have anything after it: '@do true'." }
@@ -1828,9 +1831,9 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a @do closed by @end'; Template = "{{ @do }}`n{{ @end }}"; Message = "The '@do' block on line 1 must end with '@until', not '@end' (line 2)." }
             @{ Name = 'an @until with no block'; Template = '{{ @until true }}'; Message = "The '@until' statement on line 1 has no '@do' block to end." }
             @{ Name = 'an @until closing another block'; Template = "{{ @do }}`n{{ @if true }}`n{{ @until true }}"; Message = "The '@if' block on line 2 must end with '@end', not '@until' (line 3)." }
-            @{ Name = 'an @until with no condition'; Template = '{{ @do }}{{ @until }}'; Message = "The '@until' statement on line 1 needs a condition." }
-            @{ Name = 'an @if with no condition'; Template = '{{ @if }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a condition." }
-            @{ Name = 'an @foreach with no value'; Template = '{{ @foreach }}{{ @end }}'; Message = "The '@foreach' statement on line 1 needs a value to loop over." }
+            @{ Name = 'an @until with no condition'; Template = '{{ @do }}{{ @until }}'; Message = "The '@until' statement on line 1 needs an argument." }
+            @{ Name = 'an @if with no condition'; Template = '{{ @if }}{{ @end }}'; Message = "The '@if' statement on line 1 needs an argument." }
+            @{ Name = 'an @foreach with no value'; Template = '{{ @foreach }}{{ @end }}'; Message = "The '@foreach' statement on line 1 needs an argument." }
             @{ Name = 'a condition with no space'; Template = '{{ @if(true) }}{{ @end }}'; Message = "The '@if' statement on line 1 needs a space after '@if': '@if(true)'." }
             @{ Name = 'an @else if'; Template = '{{ @if true }}{{ @else if true }}{{ @end }}'; Message = "The '@else if' statement on line 1 isn't valid. Use '@elseif' instead." }
             @{ Name = 'an @end with text after it'; Template = '{{ @if true }}{{ @end if }}'; Message = "The '@end' statement on line 1 can't have anything after it: '@end if'." }

@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-Creates the rules for one argument of a Loom action.
+Creates the rules for one argument of a Loom action or statement.
 
 .DESCRIPTION
 Creates the rules for one argument of an action, for Register-LoomAction's ArgumentType parameter, which takes one
-entry per argument position. The last entry also applies to any arguments after it.
+entry per argument position. The last entry also applies to any arguments after it. It's also used for the argument of
+a statement, and of its branches and end, with Register-LoomStatement, New-LoomStatementBranch and New-LoomStatementEnd.
 
 By default, an argument can be any type, can't be null, must be supplied (within the action's MinArguments), and is
 evaluated before the action runs, so $Loom.Arguments holds its value.
@@ -75,7 +76,7 @@ function New-LoomArgumentType {
 
 <#
 .SYNOPSIS
-Evaluates a lazy argument inside a Loom action.
+Evaluates an argument inside a Loom action or statement.
 
 .DESCRIPTION
 Evaluates an argument of the action that's running, by its position in $Loom.Arguments. Arguments marked with
@@ -86,11 +87,22 @@ against the argument's rules, throwing the same errors as for other arguments.
 An argument that isn't lazy has already been evaluated, so its value is returned as it is. An argument that wasn't
 supplied, and has no default, returns $null.
 
+In a statement, from Register-LoomStatement, it also evaluates the argument of a branch or of the statement's end.
+These are never evaluated before the script block runs.
+
 .PARAMETER Loom
-The $Loom hashtable of the running action.
+The $Loom hashtable of the running action or statement.
 
 .PARAMETER Index
-The position of the argument, from 0.
+The position of the argument, from 0. A statement only has one.
+
+.PARAMETER Branch
+In a statement, the branch whose argument to evaluate: an entry of $Loom.Branches, or a branch's name for the first one
+with that name. Returns $null if the template doesn't have the branch, or the branch takes no argument.
+
+.PARAMETER End
+In a statement, evaluates the argument of its end. It can read the variables of the last section that was rendered with
+Invoke-LoomBody, even those in a new scope.
 
 .PARAMETER NewScope
 When supplied, the argument is evaluated in a new variable scope, like each item of "foreach". Variables it creates
@@ -105,23 +117,86 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
         return Invoke-LoomArgument -Loom $Loom -Index 0
     }
 }
+
+.EXAMPLE
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'loop' -End (
+    New-LoomStatementEnd -Name 'until' -ArgumentType (New-LoomArgumentType -Type ([bool]))
+) -ScriptBlock {
+    do {
+        Invoke-LoomBody -Loom $Loom -NewScope
+    } until (Invoke-LoomArgument -Loom $Loom -End)
+}
 #>
 function Invoke-LoomArgument {
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Index')]
     [OutputType([object], [object[]])]
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
         $Loom,
 
-        [Parameter(Mandatory = $true)]
+        [Parameter(Mandatory = $true, ParameterSetName = 'Index')]
         [ValidateRange(0, [int]::MaxValue)]
         [int]
         $Index,
 
+        [Parameter(Mandatory = $true, ParameterSetName = 'Branch')]
+        [ValidateNotNullOrEmpty()]
+        [object]
+        $Branch,
+
+        [Parameter(Mandatory = $true, ParameterSetName = 'End')]
+        [switch]
+        $End,
+
         [switch]
         $NewScope
     )
+
+    # the argument of a statement's branch or end
+    if ($PSCmdlet.ParameterSetName -ine 'Index') {
+        Assert-LoomStatementRunning -Loom $Loom -Name "Invoke-LoomArgument -$($PSCmdlet.ParameterSetName)"
+
+        $metadata = $Loom.Metadata
+        $lastScope = $null
+
+        if ($End) {
+            $part = $Loom.Node.End
+
+            # the end sees what the last section rendered did
+            if ($null -ne $Loom.LastMetadata) {
+                $metadata = $Loom.LastMetadata
+                $lastScope = $Loom.LastScope
+            }
+        }
+        else {
+            $part = Find-LoomStatementBranch -Loom $Loom -Branch $Branch
+            if ($null -eq $part) {
+                return $null
+            }
+        }
+
+        if ($null -ne $lastScope) {
+            Push-LoomScope -Context $Loom.Context -Scope $lastScope
+        }
+
+        if ($NewScope) {
+            Push-LoomScope -Context $Loom.Context
+        }
+
+        try {
+            return , (Get-LoomStatementArgument -Ast $part.Ast -ArgumentType $part.Definition.ArgumentType -Description "The '@$($part.Definition.Name)' argument on line $($part.Line)" -Context $Loom.Context -Metadata $metadata)
+        }
+        finally {
+            if ($NewScope) {
+                Pop-LoomScope -Context $Loom.Context
+            }
+
+            if ($null -ne $lastScope) {
+                Pop-LoomScope -Context $Loom.Context
+            }
+        }
+    }
 
     # not supplied, and no default
     if (($null -eq $Loom.Arguments) -or ($Index -ge $Loom.Arguments.Count)) {
@@ -150,7 +225,13 @@ function Invoke-LoomArgument {
             Pop-LoomScope -Context $Loom.Context
         }
     }
-    Assert-LoomArgumentValue -ArgumentType $argumentType -Value $value -Description "The '$($Loom.Action)' action argument $($Index + 1)"
+
+    $description = "The '$($Loom.Action)' action argument $($Index + 1)"
+    if ($null -ne $Loom.Node) {
+        $description = "The '$($Loom.Statement)' argument on line $($Loom.Node.Line)"
+    }
+
+    Assert-LoomArgumentValue -ArgumentType $argumentType -Value $value -Description $description
 
     return , $value
 }

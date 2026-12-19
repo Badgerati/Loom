@@ -7,6 +7,9 @@
 # names use -like wildcards; for env and var the name is the variable name. Internal routing (Resolve-LoomActionByType)
 # passes -Internal to skip the check. New dispatch paths must be checked, or pass -Internal only when routing. Anything
 # else that reads variables by name, such as loom:vars, must check them as "var" names (Test-LoomAccess).
+#
+# Control statements are checked by collection, in Invoke-LoomStatement (Test-LoomStatementAccess). A denied collection blocks
+# its statements, including "loom". Once anything is approved, a custom statement needs its whole collection approved.
 
 function New-LoomAccessRule {
     return @{
@@ -188,6 +191,39 @@ function Test-LoomAccessRule {
     }
 
     return $false
+}
+
+function Test-LoomStatementAccess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Collection
+    )
+
+    # are the collection's control statements allowed? they aren't in a namespace, so it's the whole collection that counts
+    $access = $Context.Access
+    if ($null -eq $access) {
+        return $true
+    }
+
+    if ($access.Collections.Deny -contains $Collection) {
+        return $false
+    }
+
+    # the built-in ones don't need approving, or using "@if" would mean approving every built-in namespace too
+    if ($Collection -ieq 'loom') {
+        return $true
+    }
+
+    if (($access.Collections.Approve.Count -eq 0) -and ($access.Namespaces.Approve.Count -eq 0)) {
+        return $true
+    }
+
+    return ($access.Collections.Approve -contains $Collection)
 }
 
 function Test-LoomNamespaceAccess {

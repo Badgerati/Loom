@@ -30,7 +30,7 @@ It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS
 - 📜 **Scripts:** separate expressions with `;`, or write whole [.loom files](Tutorials/Scripts.md) of them.
 - ✂️ **Whitespace control:** trim around expressions with `{{-` and `-}}`, like [Jinja](Tutorials/Template-Syntax.md#whitespace-control).
 - 🛡️ **Type-strict:** values aren't converted behind your back.
-- 🔌 **Extensible:** add your own namespaces and actions.
+- 🔌 **Extensible:** add your own [actions](Tutorials/Custom-Actions.md) and [statements](Tutorials/Custom-Statements.md).
 
 ## Examples
 

@@ -247,6 +247,7 @@ $text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomArgum
 
 ## Tips
 
+- 🚦 To work on whole sections of a template, add a [custom statement](Custom-Statements.md) instead.
 - 💬 Throw errors that name your action; Loom passes them on as they are.
 - ✅ Declare argument types with `-ArgumentType`, rather than checking them in the script block.
 - 🔒 Limit which collections a template can use with [access rules](Security.md#collections).

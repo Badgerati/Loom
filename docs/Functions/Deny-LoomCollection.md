@@ -1,7 +1,7 @@
 # Deny-LoomCollection
 
 ## SYNOPSIS
-Blocks every namespace in a collection of a Loom context.
+Blocks every namespace and statement in a collection of a Loom context.
 
 ## SYNTAX
 
@@ -12,7 +12,9 @@ Deny-LoomCollection [-Context] <Hashtable> -Name <String[]> [-PassThru]
 
 ## DESCRIPTION
 Adds collections to the context's denied list.
-Templates that use any namespace in a denied collection throw an error,
+Templates that use any namespace or control statement in a denied
+collection throw an error.
+Denying "loom" blocks the built-in statements, such as "@if", as well as the built-in actions,
 even if the collection or the namespace is also approved.
 Calls add to the list, so they can be chained.
 
