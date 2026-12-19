@@ -9,7 +9,8 @@ is converted to a string in the output. A block can hold several expressions sep
 are joined with nothing between them.
 
 Control statements starting with "@" choose or repeat sections of the template: "@if", "@elseif" and "@else",
-"@foreach" and "@while", each block closed by "@end". The whole template is checked before anything is output.
+"@for", "@foreach" and "@while", closed by "@end", and "@do", closed by "@until". The whole template is checked before
+anything is output.
 
 With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
 one "{{ }}" block.
@@ -69,8 +70,8 @@ context's value is used unless this parameter is supplied, in which case it appl
 itself is not changed.
 
 .PARAMETER MaxIterations
-The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
-the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
+The maximum number of loop passes in one call, counted across every loop: the "@for", "@foreach", "@while" and
+"@do" statements, and the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
 loop that never ends, or nested loops, can't hang the caller. The default is 100000. When a Context is supplied, the
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
@@ -117,6 +118,9 @@ Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 
 .EXAMPLE
 '{{ @foreach var:items }}- {{ each:value }}{{ @end }}' | Invoke-Loom -Variables @{ items = @('a', 'b') }
+
+.EXAMPLE
+'{{ @for item in var:items }}- {{ var:item }}{{ @end }}' | Invoke-Loom -Variables @{ items = @('a', 'b') }
 
 .EXAMPLE
 Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
@@ -351,8 +355,8 @@ The maximum number of items in a range built by "int:range" or "double:range". A
 error. The default is 5000.
 
 .PARAMETER MaxIterations
-The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
-the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
+The maximum number of loop passes in one call, counted across every loop: the "@for", "@foreach", "@while" and
+"@do" statements, and the "foreach" and "where" actions, including in included templates. A template that runs more throws an error, so a
 loop that never ends, or nested loops, can't hang the caller. The default is 100000.
 
 .PARAMETER TrimMode

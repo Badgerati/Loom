@@ -1,6 +1,6 @@
 # Loops
 
-`foreach` and `where` run an expression for each item in a list, and return the results. To repeat a section of the template instead, use the [@foreach and @while statements](Statements.md).
+`foreach` and `where` run an expression for each item in a list, and return the results. To repeat a section of the template instead, use the [@for, @foreach, @while and @do statements](Statements.md).
 
 Inside the expression:
 

@@ -33,8 +33,9 @@ A block can hold several expressions separated by ";", and their results
 are joined with nothing between them.
 
 Control statements starting with "@" choose or repeat sections of the template: "@if", "@elseif" and "@else",
-"@foreach" and "@while", each block closed by "@end".
-The whole template is checked before anything is output.
+"@for", "@foreach" and "@while", closed by "@end", and "@do", closed by "@until".
+The whole template is checked before
+anything is output.
 
 With AsScript, or a path ending in ".loom", the whole template is treated as expressions, as if it were all inside
 one "{{ }}" block.
@@ -72,6 +73,11 @@ Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
 ```
 
 ### EXAMPLE 7
+```powershell
+'{{ @for item in var:items }}- {{ var:item }}{{ @end }}' | Invoke-Loom -Variables @{ items = @('a', 'b') }
+```
+
+### EXAMPLE 8
 ```powershell
 Invoke-Loom -Path './templates/email.txt' -IncludePath './shared' -Variables @{ name = 'John' }
 ```
@@ -291,8 +297,8 @@ Accept wildcard characters: False
 ```
 
 ### -MaxIterations
-The maximum number of loop passes in one call, counted across every loop: "@foreach" and "@while" statements, and
-the "foreach" and "where" actions, including in included templates.
+The maximum number of loop passes in one call, counted across every loop: the "@for", "@foreach", "@while" and
+"@do" statements, and the "foreach" and "where" actions, including in included templates.
 A template that runs more throws an error, so a
 loop that never ends, or nested loops, can't hang the caller.
 The default is 100000.
