@@ -26,13 +26,13 @@ supplied, and has no default, returns $null.
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'logic' -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     if ($Loom.Value) {
         return Invoke-LoomArgument -Loom $Loom -Index 0
     }
-} -NoPassThru
+}
 ```
 
 ## PARAMETERS

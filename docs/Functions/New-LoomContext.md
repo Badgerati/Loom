@@ -6,18 +6,18 @@ Creates a new Loom context.
 ## SYNTAX
 
 ```powershell
-New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
- [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-MaxIterations] <Int32>]
- [[-TrimMode] <String>] [[-MissingVariable] <String>] [[-IncludePath] <String[]>]
+New-LoomContext [[-Variables] <Hashtable>] [[-DefaultCollection] <String>] [[-DefaultNamespace] <String>]
+ [[-Depth] <Int32>] [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>]
+ [[-MaxIterations] <Int32>] [[-TrimMode] <String>] [[-MissingVariable] <String>] [[-IncludePath] <String[]>]
  [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Creates a new context for expanding templates, with all inbuilt namespaces and actions registered.
-The context
-holds the template's variables, registered actions, namespace aliases, and defaults.
-Custom namespaces and actions
-can be added with Register-LoomNamespace and Register-LoomAction, and the context passed to Invoke-Loom.
+Creates a new context for expanding templates, to pass to Invoke-Loom.
+The context holds the template's variables,
+access rules and defaults, along with any custom collections of namespaces and actions, which are added with
+Register-LoomCollection, Register-LoomNamespace and Register-LoomAction.
+The inbuilt actions are always available.
 
 ## EXAMPLES
 
@@ -47,6 +47,25 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -DefaultCollection
+The collection to use for namespaces written without one.
+The default is "loom", the built-in one.
+With a custom
+collection, "string:upper" means its "string" namespace, and "upper" means its DefaultNamespace; unless it extends
+"loom", built-in actions then need their full name, such as "loom.string:upper".
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 2
+Default value: Loom
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -DefaultNamespace
 The namespace to use for actions called without one.
 The default is "loom".
@@ -57,7 +76,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 2
+Position: 3
 Default value: Loom
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -76,7 +95,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 3
+Position: 4
 Default value: 10
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -94,7 +113,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 4
+Position: 5
 Default value: 1000
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -112,7 +131,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 5
+Position: 6
 Default value: 500000
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -130,7 +149,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 6
+Position: 7
 Default value: 5000
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -149,7 +168,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 7
+Position: 8
 Default value: 100000
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -170,7 +189,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 8
+Position: 9
 Default value: All
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -190,7 +209,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 9
+Position: 10
 Default value: Error
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -209,7 +228,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 10
+Position: 11
 Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False

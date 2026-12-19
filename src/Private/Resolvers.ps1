@@ -64,7 +64,7 @@ function ConvertTo-LoomResolver {
     }
 
     # check if an expression to be resolved
-    if ($SubExpression -imatch '(?s)^((?<ns>\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
+    if ($SubExpression -imatch '(?s)^((?<ns>(?:\w+\.)?\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
         $obj = @{
             Type      = 'Resolver'
             Namespace = $Matches['ns']
@@ -358,28 +358,15 @@ function Invoke-LoomResolverAction {
         $Internal
     )
 
-    # default namespace
-    if ([string]::IsNullOrEmpty($Namespace)) {
-        $Namespace = $Context.Defaults.Namespace
-    }
+    # find the action, and use the name of the namespace that holds it, rather than any alias or a namespace that
+    # extends it, so access rules can't be bypassed by using one
+    $found = Find-LoomAction -Context $Context -Namespace $Namespace -Name $Name
+    $Namespace = $found.Namespace.FullName
+    $action = $found.Action
 
-    # resolve any alias, so access rules can't be bypassed by using one
-    $Namespace = Resolve-LoomNamespace -Context $Context -Namespace $Namespace
-
-    # check access before the action is found or run, so a blocked action never evaluates its arguments
+    # check access before the action is run, so a blocked action never evaluates its arguments
     if (!$Internal) {
         Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
-    }
-
-    # full actions (namespace:name)
-    $action = $null
-    if ($Context.Actions[$Namespace].ContainsKey($Name)) {
-        $action = $Context.Actions[$Namespace][$Name]
-    }
-
-    # partial actions (namespace:*)
-    elseif ($Context.Actions[$Namespace].ContainsKey('*')) {
-        $action = $Context.Actions[$Namespace]['*']
     }
 
     # error if no action found
@@ -530,7 +517,7 @@ function Invoke-LoomResolverAction {
     }
 
     # wildcard actions get the requested name
-    if (!$Context.Actions[$Namespace].ContainsKey($Name)) {
+    if ($found.Wildcard) {
         $Loom.Name = $Name
     }
 

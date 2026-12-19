@@ -225,6 +225,10 @@ There are three kinds of action:
 
 The general actions `upper`, `lower`, `trim`, `length`, `split`, `join`, `contains`, `matches`, `get` and `isempty` pick the right namespace for the value's type. So `upper` works on a string or an array of strings.
 
+### Collections
+
+Namespaces belong to a collection. The ones above are all in `loom`, so `string:upper` is short for `loom.string:upper`. [Custom](Custom-Actions.md) namespaces are in a collection of their own, which is needed too: `acme.text:reverse`. To use another collection by default, set `-DefaultCollection` on [Invoke-Loom](../Functions/Invoke-Loom.md) (see [Replacing Built-in Actions](Custom-Actions.md#replacing-built-in-actions)).
+
 ## Nesting Depth
 
 Arguments can hold expressions of their own, up to a depth of 10 by default. `upper(var:name)` has a depth of 1, and `upper(lower(var:name))` a depth of 2. Pipeline stages don't add depth. Anything nested deeper throws an error:
@@ -252,6 +256,7 @@ Use [as](Namespaces/As.md) to convert and [is](Namespaces/Is.md) to check.
 Loom throws a clear error when an expression can't be evaluated:
 
 - `{{ nope:thing }}`: `Unknown namespace: 'nope'`
+- `{{ text:reverse }}`: `Unknown namespace: 'text'. Did you mean 'acme.text'?`
 - `{{ string:nope }}`: `Unknown action: 'string:nope'`
 - `{{ var:nope }}`: `Variable 'nope' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it.`
 - `{{ each:value }}`: `'each:value' can only be used inside a loop.`

@@ -22,11 +22,11 @@ evaluated before the action runs, so $Loom.Arguments holds its value.
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Default 'Hello'
 ) -ScriptBlock {
     "$($Loom.Arguments[0]), $($Loom.Value)!"
-} -NoPassThru
+}
 ```
 
 ### EXAMPLE 2

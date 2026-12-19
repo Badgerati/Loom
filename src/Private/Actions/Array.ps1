@@ -2,16 +2,13 @@ function Register-LoomActionArray {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'array'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'array' -Alias 'arr')
     }
 
-    Register-LoomNamespace @params -Alias 'arr'
     Register-LoomActionArrayFilter -Parameters $params
 }
 
@@ -25,7 +22,7 @@ function Register-LoomActionArrayFilter {
     $Parameters.Type = 'Filter'
     $Parameters.ValueType = (New-LoomArgumentType -Type ([array]))
 
-    Register-LoomAction @Parameters -Name 'upper' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'upper' -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
             , (Resolve-LoomActionByType -Name 'upper' -Value $item -Context $Loom.Context)
         }
@@ -33,7 +30,7 @@ function Register-LoomActionArrayFilter {
         return , @($results)
     }
 
-    Register-LoomAction @Parameters -Name 'lower' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'lower' -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
             , (Resolve-LoomActionByType -Name 'lower' -Value $item -Context $Loom.Context)
         }
@@ -41,33 +38,33 @@ function Register-LoomActionArrayFilter {
         return , @($results)
     }
 
-    Register-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -AllowNull
     ) -ScriptBlock {
         return $Loom.Value -ccontains $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([string])
     ) -ScriptBlock {
         return Test-LoomRegexMatch -Value @($Loom.Value) -Pattern $Loom.Arguments[0] -Context $Loom.Context -ActionName 'array:matches'
     }
 
-    Register-LoomAction @Parameters -Name 'join' -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'join' -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([string]) -Default ' '
     ) -ScriptBlock {
         return ($Loom.Value | ForEach-Object { ConvertTo-LoomString -Value $_ }) -join $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'length' -ScriptBlock {
         return $Loom.Value.Count
     }
 
-    Register-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
         return ($Loom.Value.Count -eq 0)
     }
 
-    Register-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([int])
     ) -ScriptBlock {
         $index = $Loom.Arguments[0]

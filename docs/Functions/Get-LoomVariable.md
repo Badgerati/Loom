@@ -26,9 +26,9 @@ variables.
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'user' -Type Property -ScriptBlock {
     return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
-} -NoPassThru
+}
 ```
 
 ## PARAMETERS

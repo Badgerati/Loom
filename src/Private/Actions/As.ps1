@@ -3,16 +3,13 @@ function Register-LoomActionAs {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'as'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'as')
     }
 
-    Register-LoomNamespace @params
     Register-LoomActionAsFilter -Parameters $params
 }
 
@@ -25,11 +22,11 @@ function Register-LoomActionAsFilter {
 
     $Parameters.Type = 'Filter'
 
-    Register-LoomAction @Parameters -Name 'string' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'string' -ScriptBlock {
         return ConvertTo-LoomString -Value $Loom.Value
     }
 
-    Register-LoomAction @Parameters -Name 'bool' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'bool' -ScriptBlock {
         if ($Loom.Value -is [bool]) {
             return $Loom.Value
         }
@@ -45,7 +42,7 @@ function Register-LoomActionAsFilter {
         throw "Cannot convert value of type '$($Loom.Value.GetType().FullName)' to boolean."
     }
 
-    Register-LoomAction @Parameters -Name 'int' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'int' -ScriptBlock {
         if ($Loom.Value -is [int]) {
             return $Loom.Value
         }
@@ -58,7 +55,7 @@ function Register-LoomActionAsFilter {
         }
     }
 
-    Register-LoomAction @Parameters -Name 'double' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'double' -ScriptBlock {
         if ($Loom.Value -is [double]) {
             return $Loom.Value
         }
@@ -71,7 +68,7 @@ function Register-LoomActionAsFilter {
         }
     }
 
-    Register-LoomAction @Parameters -Name 'array' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'array' -ScriptBlock {
         # null becomes an empty array
         if ($null -eq $Loom.Value) {
             return , @()

@@ -8,17 +8,19 @@ Expands a Loom template.
 ### Template
 ```powershell
 Invoke-Loom [[-Template] <String>] [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
- [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-MissingVariable <String>]
- [-IncludePath <String[]>] [-AsScript] [<CommonParameters>]
+ [-DefaultCollection <String>] [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>]
+ [-MaxStringLength <Int32>] [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>]
+ [-MissingVariable <String>] [-IncludePath <String[]>] [-AsScript]
+ [<CommonParameters>]
 ```
 
 ### File
 ```powershell
 Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Context <Hashtable>]
- [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>] [-MaxStringLength <Int32>]
- [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>] [-MissingVariable <String>]
- [-IncludePath <String[]>] [-AsScript] [<CommonParameters>]
+ [-DefaultCollection <String>] [-DefaultNamespace <String>] [-Depth <Int32>] [-RegexTimeout <Int32>]
+ [-MaxStringLength <Int32>] [-MaxRangeSize <Int32>] [-MaxIterations <Int32>] [-TrimMode <String>]
+ [-MissingVariable <String>] [-IncludePath <String[]>] [-AsScript]
+ [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -159,6 +161,27 @@ Aliases:
 Required: False
 Position: Named
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -DefaultCollection
+The collection to use for namespaces written without one.
+The default is "loom", the built-in one.
+With a custom
+collection, "string:upper" means its "string" namespace, and "upper" means its DefaultNamespace; unless it extends
+"loom", built-in actions then need their full name, such as "loom.string:upper".
+When a Context is supplied, the
+value overrides the context's default collection for this call only; the context itself is not changed.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Loom
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

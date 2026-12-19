@@ -23,14 +23,14 @@ Use this in custom actions rather than writing to $Loom.Context.Variables direct
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'counter' -Name 'next' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'counter' | Register-LoomAction -Name 'next' -Type Property -ScriptBlock {
     $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
     if ($null -eq $count) { $count = 0 }
 ```
 
 Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
     return ($count + 1)
-} -NoPassThru
+}
 
 ## PARAMETERS
 

@@ -2,16 +2,13 @@ function Register-LoomActionEach {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'each'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'each')
     }
 
-    Register-LoomNamespace @params
     Register-LoomActionEachProperty -Parameters $params
 }
 
@@ -24,7 +21,7 @@ function Register-LoomActionEachProperty {
 
     $Parameters.Type = 'Property'
 
-    Register-LoomAction @Parameters -Name 'value' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'value' -ScriptBlock {
         # a null item still has the key, so only a missing key is an error
         if (!$Loom.Metadata.ContainsKey('Value')) {
             if ($Loom.Metadata.ContainsKey('Index')) {
@@ -37,7 +34,7 @@ function Register-LoomActionEachProperty {
         return , $Loom.Metadata.Value
     }
 
-    Register-LoomAction @Parameters -Name 'index' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'index' -ScriptBlock {
         if (!$Loom.Metadata.ContainsKey('Index')) {
             throw "'each:index' can only be used inside a loop."
         }

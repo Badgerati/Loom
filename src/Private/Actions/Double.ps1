@@ -2,16 +2,13 @@ function Register-LoomActionDouble {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'double'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'double' -Alias 'dbl')
     }
 
-    Register-LoomNamespace @params -Alias 'dbl'
     Register-LoomActionDoubleFunction -Parameters $params
     Register-LoomActionDoubleFilter -Parameters $params
 }
@@ -28,7 +25,7 @@ function Register-LoomActionDoubleFunction {
     # whole numbers are accepted too, as doubles
     $numberArgument = New-LoomArgumentType -Type ([double]), ([int])
 
-    Register-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType $numberArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType $numberArgument -ScriptBlock {
         # default constraints
         $min = 0.0
         $max = 100.0
@@ -55,7 +52,7 @@ function Register-LoomActionDoubleFunction {
         return Get-Random -Minimum $min -Maximum $max
     }
 
-    Register-LoomAction @Parameters -Name 'range' -MinArguments 1 -MaxArguments 2 -ArgumentType $numberArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'range' -MinArguments 1 -MaxArguments 2 -ArgumentType $numberArgument -ScriptBlock {
         # if 2 args, we have a start and end supplied, and if 1 arg, we only have an end supplied
         $start = 1.0
         $end = [double]$Loom.Arguments[0]
@@ -94,23 +91,23 @@ function Register-LoomActionDoubleFilter {
         ArgumentType = (New-LoomArgumentType -Type ([double]), ([int]))
     }
 
-    Register-LoomAction @Parameters -Name 'negate' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'negate' -ScriptBlock {
         return - $Loom.Value
     }
 
-    Register-LoomAction @Parameters @numberArgument -Name 'add' -ScriptBlock {
+    Add-LoomAction @Parameters @numberArgument -Name 'add' -ScriptBlock {
         return $Loom.Value + $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @numberArgument -Name 'subtract' -ScriptBlock {
+    Add-LoomAction @Parameters @numberArgument -Name 'subtract' -ScriptBlock {
         return $Loom.Value - $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @numberArgument -Name 'multiply' -ScriptBlock {
+    Add-LoomAction @Parameters @numberArgument -Name 'multiply' -ScriptBlock {
         return $Loom.Value * $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @numberArgument -Name 'divide' -ScriptBlock {
+    Add-LoomAction @Parameters @numberArgument -Name 'divide' -ScriptBlock {
         if ($Loom.Arguments[0] -eq 0) {
             throw "The 'double:divide' action argument cannot be zero."
         }
@@ -118,7 +115,7 @@ function Register-LoomActionDoubleFilter {
         return [double]($Loom.Value / [double]$Loom.Arguments[0])
     }
 
-    Register-LoomAction @Parameters -Name 'round' -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'round' -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([int]) -Default 0
     ) -ScriptBlock {
         return [math]::Round($Loom.Value, $Loom.Arguments[0])

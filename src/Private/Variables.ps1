@@ -120,17 +120,7 @@ function Test-LoomMissingVariable {
     }
 
     $name = $stages[0].Name
-    $namespace = $stages[0].Namespace
-    if ([string]::IsNullOrEmpty($namespace)) {
-        $namespace = $Context.Defaults.Namespace
-    }
-
-    if ((Resolve-LoomNamespace -Context $Context -Namespace $namespace) -ine 'var') {
-        return $false
-    }
-
-    # a custom action in the var namespace isn't a variable
-    if ($Context.Actions['var'].ContainsKey($name)) {
+    if ((Find-LoomAction -Context $Context -Namespace $stages[0].Namespace -Name $name).Namespace.FullName -ine 'var') {
         return $false
     }
 
@@ -154,12 +144,7 @@ function Test-LoomFallbackAction {
         return $false
     }
 
-    $namespace = $Resolver.Namespace
-    if ([string]::IsNullOrEmpty($namespace)) {
-        $namespace = $Context.Defaults.Namespace
-    }
-
-    return ((Resolve-LoomNamespace -Context $Context -Namespace $namespace) -ieq 'loom')
+    return ((Find-LoomAction -Context $Context -Namespace $Resolver.Namespace -Name $Resolver.Name).Namespace.FullName -ieq 'loom')
 }
 
 function Get-LoomCurrentScope {

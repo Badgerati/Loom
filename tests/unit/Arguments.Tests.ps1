@@ -3,6 +3,19 @@ param()
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
+
+    # a context with an "acme" collection, holding these namespaces
+    function New-TestContext {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+        param([string[]]$Namespace, [hashtable]$Variables = @{})
+
+        $context = New-LoomContext -Variables $Variables | Register-LoomCollection -Name 'acme' -PassThru
+        foreach ($name in $Namespace) {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name $name
+        }
+
+        return $context
+    }
 }
 
 AfterAll {
@@ -46,90 +59,90 @@ Describe 'New-LoomArgumentType' {
     }
 
     It 'matches array types to collections only' {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock { 'ok' } -NoPassThru
+        $context = New-TestContext 'custom'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock { 'ok' }
 
-        Invoke-Loom -Template '{{ custom:thing([1]) }}' -Context $context | Should-BeString -CaseSensitive 'ok'
-        { Invoke-Loom -Template '{{ custom:thing("a") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 must be ``[array``], but got ``[string``]."
+        Invoke-Loom -Template '{{ acme.custom:thing([1]) }}' -Context $context | Should-BeString -CaseSensitive 'ok'
+        { Invoke-Loom -Template '{{ acme.custom:thing("a") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 must be ``[array``], but got ``[string``]."
     }
 }
 
 Describe 'Invoke-LoomArgument' {
     BeforeEach {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
+        $context = New-TestContext 'custom'
     }
 
     It 'evaluates a lazy argument' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing(var:name | upper) }}' -Context $context -Variables @{ name = 'john' } | Should-BeString -CaseSensitive 'JOHN'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing(var:name | upper) }}' -Context $context -Variables @{ name = 'john' } | Should-BeString -CaseSensitive 'JOHN'
     }
 
     It 'checks the type of a lazy argument' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -Type ([int])) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -Type ([int])) -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        { Invoke-Loom -Template '{{ "x" | custom:thing("a") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 must be ``[int``], but got ``[string``]."
+        { Invoke-Loom -Template '{{ "x" | acme.custom:thing("a") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 must be ``[int``], but got ``[string``]."
     }
 
     It 'checks a lazy argument for null' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        { Invoke-Loom -Template '{{ "x" | custom:thing(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 can't be null."
+        { Invoke-Loom -Template '{{ "x" | acme.custom:thing(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 can't be null."
     }
 
     It 'returns the default of a lazy argument that is not supplied' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -Default 'none') -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -Default 'none') -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'none'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'none'
     }
 
     It 'returns an argument that is not lazy as it is' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing("a" | upper) }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | upper) }}' -Context $context | Should-BeString -CaseSensitive 'A'
     }
 
     It 'returns null for an argument that is not supplied' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
             $null -eq (Invoke-LoomArgument -Loom $Loom -Index 0)
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'True'
     }
 
     It 'keeps a single-item collection' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
             return , (Invoke-LoomArgument -Loom $Loom -Index 0)
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing(["a"]) | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing(["a"]) | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
     }
 
     It 'evaluates in a new scope with -NewScope' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); hasvar("y") }}' -Context $context | Should-BeString -CaseSensitive 'False'
-        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); var:y }}' -Context $context -Variables @{ y = 'old' } | Should-BeString -CaseSensitive 'a'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); hasvar("y") }}' -Context $context | Should-BeString -CaseSensitive 'False'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); var:y }}' -Context $context -Variables @{ y = 'old' } | Should-BeString -CaseSensitive 'a'
     }
 
     It 'evaluates in the current scope without -NewScope' {
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -AllowNull) -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ "x" | custom:thing("a" | var("y")); var:y }}' -Context $context | Should-BeString -CaseSensitive 'a'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); var:y }}' -Context $context | Should-BeString -CaseSensitive 'a'
     }
 
     It 'throws for a negative index' {

@@ -2,16 +2,13 @@ function Register-LoomActionDict {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'dict'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'dict' -Alias 'dct')
     }
 
-    Register-LoomNamespace @params -Alias 'dct'
     Register-LoomActionDictFilter -Parameters $params
 }
 
@@ -31,27 +28,27 @@ function Register-LoomActionDictFilter {
         ArgumentType = (New-LoomArgumentType -Type ([string]))
     }
 
-    Register-LoomAction @Parameters -Name 'keys' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'keys' -ScriptBlock {
         return , @($Loom.Value.Keys)
     }
 
-    Register-LoomAction @Parameters -Name 'values' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'values' -ScriptBlock {
         return , @($Loom.Value.Values)
     }
 
-    Register-LoomAction @Parameters @keyArgument -Name 'contains' -ScriptBlock {
+    Add-LoomAction @Parameters @keyArgument -Name 'contains' -ScriptBlock {
         return $Loom.Value.Contains($Loom.Arguments[0])
     }
 
-    Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'length' -ScriptBlock {
         return $Loom.Value.Count
     }
 
-    Register-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
         return ($Loom.Value.Count -eq 0)
     }
 
-    Register-LoomAction @Parameters @keyArgument -Name 'get' -ScriptBlock {
+    Add-LoomAction @Parameters @keyArgument -Name 'get' -ScriptBlock {
         $key = $Loom.Arguments[0]
         if (!$Loom.Value.Contains($key)) {
             return $null
