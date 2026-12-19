@@ -33,17 +33,17 @@ function Resolve-LoomActionByType {
         Internal       = $true
     }
 
-    # strings and dictionaries first, because they're also IEnumerable
+    # always to the built-in namespaces, whatever the default collection is - strings and dictionaries first, because they're also IEnumerable
     if ($Value -is [string]) {
-        return Invoke-LoomResolverAction -Namespace 'string' @params
+        return Invoke-LoomResolverAction -Namespace 'loom.string' @params
     }
 
     if ($Value -is [System.Collections.IDictionary]) {
-        return Invoke-LoomResolverAction -Namespace 'dict' @params
+        return Invoke-LoomResolverAction -Namespace 'loom.dict' @params
     }
 
     if ($Value -is [System.Collections.IEnumerable]) {
-        return Invoke-LoomResolverAction -Namespace 'array' @params
+        return Invoke-LoomResolverAction -Namespace 'loom.array' @params
     }
 
     # return raw value, or default if provided
@@ -282,30 +282,6 @@ function Get-LoomInnerException {
     }
 
     return $null
-}
-
-function Register-LoomActionInbuilt {
-    param(
-        [Parameter(Mandatory = $true)]
-        [hashtable]
-        $Context
-    )
-
-    Register-LoomActionLoom -Context $Context
-    Register-LoomActionEach -Context $Context
-    Register-LoomActionVar -Context $Context
-    Register-LoomActionEnv -Context $Context
-    Register-LoomActionTemplate -Context $Context
-
-    Register-LoomActionString -Context $Context
-    Register-LoomActionInt -Context $Context
-    Register-LoomActionDouble -Context $Context
-    Register-LoomActionBool -Context $Context
-    Register-LoomActionArray -Context $Context
-    Register-LoomActionDict -Context $Context
-
-    Register-LoomActionAs -Context $Context
-    Register-LoomActionIs -Context $Context
 }
 
 function Invoke-LoomThrow {

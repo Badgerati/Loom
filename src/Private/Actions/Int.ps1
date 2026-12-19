@@ -2,16 +2,13 @@ function Register-LoomActionInt {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'int'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'int')
     }
 
-    Register-LoomNamespace @params
     Register-LoomActionIntFunction -Parameters $params
     Register-LoomActionIntFilter -Parameters $params
 }
@@ -27,7 +24,7 @@ function Register-LoomActionIntFunction {
 
     $intArgument = New-LoomArgumentType -Type ([int])
 
-    Register-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
         # default constraints
         $min = 0
         $max = 100
@@ -48,7 +45,7 @@ function Register-LoomActionIntFunction {
         return Get-Random -Minimum $min -Maximum ($max + 1)
     }
 
-    Register-LoomAction @Parameters -Name 'range' -MinArguments 1 -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'range' -MinArguments 1 -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
         # if 2 args, we have a start and end supplied, and if 1 arg, we only have an end supplied
         $start = 1
         $end = $Loom.Arguments[0]
@@ -84,23 +81,23 @@ function Register-LoomActionIntFilter {
         ArgumentType = (New-LoomArgumentType -Type ([int]))
     }
 
-    Register-LoomAction @Parameters -Name 'negate' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'negate' -ScriptBlock {
         return - $Loom.Value
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'add' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'add' -ScriptBlock {
         return $Loom.Value + $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'subtract' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'subtract' -ScriptBlock {
         return $Loom.Value - $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'multiply' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'multiply' -ScriptBlock {
         return $Loom.Value * $Loom.Arguments[0]
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'divide' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'divide' -ScriptBlock {
         if ($Loom.Arguments[0] -eq 0) {
             throw "The 'int:divide' action argument cannot be zero."
         }
@@ -108,7 +105,7 @@ function Register-LoomActionIntFilter {
         return [int]($Loom.Value / $Loom.Arguments[0])
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'mod' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'mod' -ScriptBlock {
         if ($Loom.Arguments[0] -eq 0) {
             throw "The 'int:mod' action argument cannot be zero."
         }

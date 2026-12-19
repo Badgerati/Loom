@@ -99,10 +99,14 @@ nav:
           - template: Tutorials/Namespaces/Template.md
   - Functions:
       - Approve-LoomAction: Functions/Approve-LoomAction.md
+      - Approve-LoomCollection: Functions/Approve-LoomCollection.md
       - Approve-LoomNamespace: Functions/Approve-LoomNamespace.md
       - ConvertTo-LoomString: Functions/ConvertTo-LoomString.md
       - Deny-LoomAction: Functions/Deny-LoomAction.md
+      - Deny-LoomCollection: Functions/Deny-LoomCollection.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
+      - Get-LoomCollection: Functions/Get-LoomCollection.md
+      - Get-LoomNamespace: Functions/Get-LoomNamespace.md
       - Get-LoomVariable: Functions/Get-LoomVariable.md
       - Invoke-Loom: Functions/Invoke-Loom.md
       - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
@@ -110,6 +114,10 @@ nav:
       - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
       - Register-LoomAction: Functions/Register-LoomAction.md
+      - Register-LoomCollection: Functions/Register-LoomCollection.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
       - Set-LoomVariable: Functions/Set-LoomVariable.md
       - Test-LoomVariable: Functions/Test-LoomVariable.md
+      - Unregister-LoomAction: Functions/Unregister-LoomAction.md
+      - Unregister-LoomCollection: Functions/Unregister-LoomCollection.md
+      - Unregister-LoomNamespace: Functions/Unregister-LoomNamespace.md

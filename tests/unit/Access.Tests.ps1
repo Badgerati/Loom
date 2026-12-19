@@ -4,6 +4,19 @@ param()
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
 
+    # a context with an "acme" collection, holding these namespaces
+    function New-TestContext {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+        param([string[]]$Namespace, [hashtable]$Variables = @{})
+
+        $context = New-LoomContext -Variables $Variables | Register-LoomCollection -Name 'acme' -PassThru
+        foreach ($name in $Namespace) {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name $name
+        }
+
+        return $context
+    }
+
     # an environment variable for tests, removed again in AfterAll
     $env:LOOM_ACCESS_TEST = 'loom'
     $env:LOOM_ACCESS_TOKEN = 'secret'
@@ -12,6 +25,128 @@ BeforeAll {
 AfterAll {
     Remove-Item -Path 'env:LOOM_ACCESS_TEST', 'env:LOOM_ACCESS_TOKEN' -ErrorAction SilentlyContinue
     Remove-Module Loom -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Approve-LoomCollection' {
+    BeforeEach {
+        $context = New-TestContext 'one', 'two'
+        foreach ($name in 'one', 'two') {
+            $context | Get-LoomNamespace -Collection 'acme' -Name $name | Register-LoomAction -Name 'x' -Type Property -ScriptBlock { $Loom.Action }
+        }
+    }
+
+    It 'allows every namespace in only the approved collections' {
+        $context | Approve-LoomCollection -Name 'ACME'
+        $context.Access.Collections.Approve | Should-BeCollection @('acme')
+        Invoke-Loom -Template '{{ acme.one:x }},{{ acme.two:x }}' -Context $context | Should-BeString -CaseSensitive 'acme.one:x,acme.two:x'
+        { Invoke-Loom -Template '{{ string:random(1) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'string:random' is not allowed."
+    }
+
+    It 'allows the built-in collection' {
+        $context | Approve-LoomCollection -Name 'loom'
+        Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
+    }
+
+    It 'combines with approved namespaces' {
+        $context | Approve-LoomCollection -Name 'acme'
+        $context | Approve-LoomNamespace -Namespace 'string'
+        Invoke-Loom -Template '{{ acme.one:x }}{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'acme.one:xA'
+        { Invoke-Loom -Template '{{ int:add(1, 2) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'int:add' is not allowed."
+    }
+
+    It 'stays denied for a denied namespace or action' {
+        $context | Approve-LoomCollection -Name 'acme'
+        $context | Deny-LoomNamespace -Collection 'acme' -Namespace 'one'
+        $context | Deny-LoomAction -Collection 'acme' -Namespace 'two' -Name 'x'
+        { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
+        { Invoke-Loom -Template '{{ acme.two:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.two:x' is not allowed."
+    }
+
+    It 'throws for an unknown collection, without changing the context' {
+        { $context | Approve-LoomCollection -Name 'acme', 'nope' } | Should-Throw -ExceptionMessage "Unknown collection: 'nope'"
+        $context.Access.Collections.Approve.Count | Should-Be 0
+    }
+
+    It 'returns the context only with -PassThru' {
+        $context | Approve-LoomCollection -Name 'acme' | Should-BeNull
+        $context | Approve-LoomCollection -Name 'acme' -PassThru | Should-BeSame $context
+    }
+
+    It 'throws when not given a context' {
+        $collection = $context | Get-LoomCollection -Name 'acme'
+        { $collection | Approve-LoomCollection -Name 'acme' } | Should-Throw -ExceptionMessage 'Expected a context from New-LoomContext, but got a collection.'
+    }
+}
+
+Describe 'Deny-LoomCollection' {
+    BeforeEach {
+        $context = New-TestContext 'one'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'one' | Register-LoomAction -Name 'x' -Type Property -ScriptBlock { 'x' }
+    }
+
+    It 'blocks every namespace in it, and allows the rest' {
+        $context | Deny-LoomCollection -Name 'acme'
+        { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
+        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+    }
+
+    It 'wins over an approved collection and namespace' {
+        $context | Approve-LoomCollection -Name 'acme'
+        $context | Approve-LoomNamespace -Collection 'acme' -Namespace 'one'
+        $context | Deny-LoomCollection -Name 'acme'
+        { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
+    }
+
+    It 'blocks the built-ins, including variables' {
+        $context | Deny-LoomCollection -Name 'loom'
+        Invoke-Loom -Template '{{ acme.one:x }}' -Context $context | Should-BeString -CaseSensitive 'x'
+        { Invoke-Loom -Template '{{ loom.var:a }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'var:a' is not allowed."
+    }
+
+    It 'keeps its rules when the collection is removed and registered again' {
+        $context | Deny-LoomCollection -Name 'acme'
+        $context | Unregister-LoomCollection -Name 'acme'
+        $context | Register-LoomCollection -Name 'acme'
+        $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'one'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'one' | Register-LoomAction -Name 'x' -Type Property -ScriptBlock { 'x' }
+        { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
+    }
+
+    It 'returns the context only with -PassThru' {
+        $context | Deny-LoomCollection -Name 'acme' | Should-BeNull
+        $context | Deny-LoomCollection -Name 'acme' -PassThru | Should-BeSame $context
+    }
+}
+
+Describe 'Collection access rules' {
+    It 'keeps the same names in two collections apart' {
+        $context = New-TestContext 'string'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'string' | Register-LoomAction -Name 'upper' -Type Filter -ScriptBlock { 'acme' }
+        $context | Deny-LoomNamespace -Namespace 'string'
+        Invoke-Loom -Template '{{ "a" | acme.string:upper }}' -Context $context | Should-BeString -CaseSensitive 'acme'
+        { Invoke-Loom -Template '{{ "a" | loom.string:upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'string:upper' is not allowed."
+    }
+
+    It 'applies to custom actions by -Collection' {
+        $context = New-TestContext 'one'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'one' | Register-LoomAction -Type Property -ScriptBlock { $Loom.Name }
+        $context | Approve-LoomAction -Collection 'acme' -Namespace 'one' -Name 'a*'
+        Invoke-Loom -Template '{{ acme.one:abc }}' -Context $context | Should-BeString -CaseSensitive 'abc'
+        { Invoke-Loom -Template '{{ acme.one:xyz }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:xyz' is not allowed."
+    }
+
+    It 'throws for a collection in -Namespace' {
+        { New-TestContext 'one' | Deny-LoomNamespace -Namespace 'acme.one' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.one'. Use the Collection parameter for a namespace's collection."
+    }
+
+    It 'allows everything for a context with only some of the access rules' {
+        $context = New-LoomContext
+        $context.Access = @{ Actions = @{} }
+        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        $context | Deny-LoomNamespace -Namespace 'loom'
+        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:upper' is not allowed."
+    }
 }
 
 Describe 'Approve-LoomNamespace' {
@@ -78,10 +213,10 @@ Describe 'Deny-LoomNamespace' {
     }
 
     It 'applies to custom namespaces' {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
-        $context | Register-LoomAction -Namespace 'custom' -Name 'hello' -Type Property -ScriptBlock { 'hello' } -NoPassThru
-        $context | Deny-LoomNamespace -Namespace 'custom'
-        { Invoke-Loom -Template '{{ custom:hello }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'custom:hello' is not allowed."
+        $context = New-TestContext 'custom'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'hello' -Type Property -ScriptBlock { 'hello' }
+        $context | Deny-LoomNamespace -Collection 'acme' -Namespace 'custom'
+        { Invoke-Loom -Template '{{ acme.custom:hello }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.custom:hello' is not allowed."
     }
 
     It 'throws for an unknown namespace' {
@@ -242,14 +377,14 @@ Describe 'Access rules' {
     }
 
     It 'does not evaluate the arguments of a blocked action' {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'track'
-        $context | Register-LoomAction -Namespace 'track' -Name 'hit' -Type Function -ScriptBlock {
+        $context = New-TestContext 'track'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'track' | Register-LoomAction -Name 'hit' -Type Function -ScriptBlock {
             $Loom.Context.Variables['hit'] = $true
             return 'hit'
-        } -NoPassThru
+        }
 
         $context | Deny-LoomAction -Namespace 'string' -Name 'append'
-        { Invoke-Loom -Template '{{ "a" | string:append(track:hit) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'string:append' is not allowed."
+        { Invoke-Loom -Template '{{ "a" | string:append(acme.track:hit) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'string:append' is not allowed."
         $context.Variables.ContainsKey('hit') | Should-BeFalse
     }
 

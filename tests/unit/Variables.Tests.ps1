@@ -3,6 +3,19 @@ param()
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
+
+    # a context with an "acme" collection, holding these namespaces
+    function New-TestContext {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+        param([string[]]$Namespace, [hashtable]$Variables = @{})
+
+        $context = New-LoomContext -Variables $Variables | Register-LoomCollection -Name 'acme' -PassThru
+        foreach ($name in $Namespace) {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name $name
+        }
+
+        return $context
+    }
 }
 
 AfterAll {
@@ -39,21 +52,21 @@ Describe 'Get-LoomVariable' {
     }
 
     It 'is used by custom actions' {
-        $context = New-LoomContext -Variables @{ name = 'John' } | Register-LoomNamespace -Namespace 'greet'
-        Register-LoomAction -Context $context -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+        $context = New-TestContext 'greet' -Variables @{ name = 'John' }
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'user' -Type Property -ScriptBlock {
             return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ greet:user }}' -Context $context | Should-BeString -CaseSensitive 'Hello, John!'
+        Invoke-Loom -Template '{{ acme.greet:user }}' -Context $context | Should-BeString -CaseSensitive 'Hello, John!'
     }
 
     It 'sees variables created inside a loop' {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
-        Register-LoomAction -Context $context -Namespace 'custom' -Name 'item' -Type Filter -ScriptBlock {
+        $context = New-TestContext 'custom'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'item' -Type Filter -ScriptBlock {
             return Get-LoomVariable -Context $Loom.Context -Name 'item'
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("item", true) | custom:item) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'a,b'
+        Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("item", true) | acme.custom:item) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'a,b'
     }
 }
 
@@ -110,16 +123,16 @@ Describe 'Set-LoomVariable' {
     }
 
     It 'is used by custom actions' {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'counter'
-        Register-LoomAction -Context $context -Namespace 'counter' -Name 'next' -Type Property -ScriptBlock {
+        $context = New-TestContext 'counter'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'counter' | Register-LoomAction -Name 'next' -Type Property -ScriptBlock {
             $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
             if ($null -eq $count) { $count = 0 }
 
             Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
             return ($count + 1)
-        } -NoPassThru
+        }
 
-        Invoke-Loom -Template '{{ counter:next }},{{ counter:next }},{{ var:count }}' -Context $context | Should-BeString -CaseSensitive '1,2,2'
+        Invoke-Loom -Template '{{ acme.counter:next }},{{ acme.counter:next }},{{ var:count }}' -Context $context | Should-BeString -CaseSensitive '1,2,2'
     }
 
     It 'throws for an empty name' {

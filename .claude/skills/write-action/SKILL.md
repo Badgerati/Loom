@@ -9,8 +9,10 @@ Built-in actions live in `src/Private/Actions/<Namespace>.ps1`, one file per nam
 
 ## Register it
 
+Built-in actions use the private `Add-LoomAction` and `Add-LoomNamespace` (`src/Private/Collections.ps1`). Custom ones use the public `Register-LoomAction`, with the same settings, on a namespace from `Get-LoomNamespace`.
+
 ```powershell
-Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+Add-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
     New-LoomArgumentType -Type ([int])
     New-LoomArgumentType -Type ([string]) -Default ' '
 ) -ScriptBlock {
@@ -30,7 +32,7 @@ Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Arg
 
 ## The script block
 
-- Read everything from `$Loom`: `Value`, `Arguments` (values), `Context`, `Namespace`, `Action` (`'ns:name'`), `Metadata`, and `Name` for wildcards. It's the only variable passed in.
+- Read everything from `$Loom`: `Value`, `Arguments` (values), `Context`, `Namespace`, `Action` (`'ns:name'`, or `'collection.ns:name'` for a custom one), `Metadata`, and `Name` for wildcards. It's the only variable passed in.
 - Don't re-check what the declaration covers (count, types, null). Only check value ranges (zero or more, min ≤ max, not zero for division). Throw a message that names the action: `"The 'string:repeat' action argument must be zero or more."`
 - Return collections with the comma operator (`return , $result`, `return , $Loom.Value`).
 - Read and write variables with `Get-LoomVariable`/`Set-LoomVariable -Context $Loom.Context`, never `$Loom.Context.Variables`, which skips the scopes. `Get-LoomVariable` returns `$null` for a missing variable; use `Test-LoomVariable` to check for one.
@@ -43,8 +45,8 @@ Register-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Arg
 
 ## A new namespace
 
-1. Create `src/Private/Actions/<Namespace>.ps1` with a `Register-LoomAction<Namespace>` function that calls `Register-LoomNamespace` (optionally with `-Alias`), then one `Register-LoomAction<Namespace><Type>` helper per action type.
-2. Call it from `Register-LoomActionInbuilt` in `src/Private/Actions.ps1`.
+1. Create `src/Private/Actions/<Namespace>.ps1` with a `Register-LoomAction<Namespace>` function that calls `Add-LoomNamespace` (optionally with `-Alias`), then one `Register-LoomAction<Namespace><Type>` helper per action type.
+2. Call it from `Register-LoomActionInbuilt` in `src/Private/Builtin.ps1`.
 3. Add it to the namespace list in CLAUDE.md and `docs/Tutorials/Template-Syntax.md`, and give it a page in `docs/Tutorials/Namespaces/` and the mkdocs nav.
 
 ## Tests and docs

@@ -4,6 +4,20 @@ param()
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
+
+    # a context with an "acme" collection, holding these namespaces
+    function New-TestContext {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+        param([string[]]$Namespace, [hashtable]$Variables = @{})
+
+        $context = New-LoomContext -Variables $Variables | Register-LoomCollection -Name 'acme' -PassThru
+        foreach ($name in $Namespace) {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name $name
+        }
+
+        return $context
+    }
+
     $fixtures = Join-Path $PSScriptRoot 'fixtures'
 }
 
@@ -499,17 +513,11 @@ Describe 'Invoke-Loom' {
         }
 
         It "doesn't treat another namespace's default as a fallback" {
-            $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom'
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'default' -Type Filter -ScriptBlock { 'custom' } -NoPassThru
-            { Invoke-Loom -Template '{{ var:missing | custom:default }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
-            { Invoke-Loom -Template '{{ custom:default(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
-            { Invoke-Loom -Template '{{ var:missing | default }}' -Context $context -DefaultNamespace 'custom' } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
-        }
-
-        It "reads a custom action in the var namespace" {
-            $context = New-LoomContext
-            Register-LoomAction -Context $context -Namespace 'var' -Name 'special' -Type Property -ScriptBlock { 'custom' } -NoPassThru
-            Invoke-Loom -Template '{{ var:special | default("x") }}' -Context $context | Should-BeString -CaseSensitive 'custom'
+            $context = New-TestContext 'custom'
+            $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'default' -Type Filter -ScriptBlock { 'custom' }
+            { Invoke-Loom -Template '{{ var:missing | acme.custom:default }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+            { Invoke-Loom -Template '{{ acme.custom:default(var:missing) }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
+            { Invoke-Loom -Template '{{ var:missing | default }}' -Context $context -DefaultNamespace 'acme.custom' } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
         }
     }
 
@@ -1331,13 +1339,13 @@ Describe 'Invoke-Loom' {
         }
 
         It 'evaluates the arguments of a generic action once' {
-            $context = New-LoomContext -Variables @{ calls = 0 } | Register-LoomNamespace -Namespace 'custom'
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'tick' -Type Property -ScriptBlock {
+            $context = New-TestContext 'custom' -Variables @{ calls = 0 }
+            $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'tick' -Type Property -ScriptBlock {
                 $Loom.Context.Variables.calls++
                 'b'
-            } -NoPassThru
+            }
 
-            Invoke-Loom -Template '{{ "abc" | contains(custom:tick) }}:{{ var:calls }}' -Context $context | Should-BeString -CaseSensitive 'True:1'
+            Invoke-Loom -Template '{{ "abc" | contains(acme.custom:tick) }}:{{ var:calls }}' -Context $context | Should-BeString -CaseSensitive 'True:1'
         }
 
         It 'throws for arguments to an action that takes none: <Template>' -ForEach @(
@@ -2134,6 +2142,11 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ var:name }}' -Context $context | Should-BeString -CaseSensitive 'John'
         }
 
+        It 'throws for a collection as the context' {
+            $collection = New-TestContext 'custom' | Get-LoomCollection -Name 'acme'
+            { Invoke-Loom -Template 'x' -Context $collection } | Should-Throw -ExceptionMessage 'Expected a context from New-LoomContext, but got a collection.'
+        }
+
         It 'merges -Variables into a supplied context, replacing existing values' {
             $context = New-LoomContext -Variables @{ a = '1'; b = '2' }
             Invoke-Loom -Template '{{ var:a }}{{ var:b }}{{ var:c }}' -Context $context -Variables @{ b = '9'; c = '3' } | Should-BeString -CaseSensitive '193'
@@ -2146,9 +2159,9 @@ Describe 'Invoke-Loom' {
         }
 
         It 'uses custom actions registered on a supplied context' {
-            $context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-            $context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ScriptBlock { "Hello, $($Loom.Value)!" } -NoPassThru
-            Invoke-Loom -Template '{{ var:name | greet:hello }}' -Context $context -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hello, John!'
+            $context = New-TestContext 'greet'
+            $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -ScriptBlock { "Hello, $($Loom.Value)!" }
+            Invoke-Loom -Template '{{ var:name | acme.greet:hello }}' -Context $context -Variables @{ name = 'John' } | Should-BeString -CaseSensitive 'Hello, John!'
         }
 
         It 'uses the default namespace of a supplied context when -DefaultNamespace is not supplied' {
@@ -2345,8 +2358,7 @@ Describe 'New-LoomContext' {
 
         $context | Should-HaveType ([hashtable])
         $context.Variables | Should-HaveType ([hashtable])
-        $context.Actions | Should-HaveType ([hashtable])
-        $context.Aliases | Should-HaveType ([hashtable])
+        $context.Collections | Should-HaveType ([hashtable])
         $context.Defaults.Namespace | Should-BeString -CaseSensitive 'loom'
         $context.Defaults.Depth | Should-Be 10
         $context.Defaults.RegexTimeout | Should-Be 1000
@@ -2440,11 +2452,17 @@ Describe 'New-LoomContext' {
         { New-LoomContext -MaxRangeSize 0 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }
 
-    It 'registers the inbuilt <_> namespace' -ForEach @('loom', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is') {
-        (New-LoomContext).Actions.ContainsKey($_) | Should-BeTrue
+    It 'has no collections in the context, not even the built-in one' {
+        (New-LoomContext).Collections.Count | Should-Be 0
     }
 
-    It 'registers the inbuilt <Alias> alias for <Namespace>' -ForEach @(
+    It 'can use the built-in <_> namespace' -ForEach @('loom', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is', 'template') {
+        # the access functions throw for a namespace that doesn't exist
+        $context = New-LoomContext | Deny-LoomNamespace -Namespace $_ -PassThru
+        $context.Access.Namespaces.Deny | Should-BeCollection @($_)
+    }
+
+    It 'can use the built-in <Alias> alias for <Namespace>' -ForEach @(
         @{ Alias = 'l'; Namespace = 'loom' }
         @{ Alias = 'v'; Namespace = 'var' }
         @{ Alias = 'str'; Namespace = 'string' }
@@ -2452,380 +2470,35 @@ Describe 'New-LoomContext' {
         @{ Alias = 'bl'; Namespace = 'bool' }
         @{ Alias = 'arr'; Namespace = 'array' }
         @{ Alias = 'dct'; Namespace = 'dict' }
+        @{ Alias = 'tpl'; Namespace = 'template' }
     ) {
-        (New-LoomContext).Aliases[$Alias] | Should-BeString -CaseSensitive $Namespace
+        $context = New-LoomContext | Deny-LoomNamespace -Namespace $Alias -PassThru
+        $context.Access.Namespaces.Deny | Should-BeCollection @($Namespace)
+    }
+
+    It "doesn't let a context edited by hand replace a built-in" {
+        $context = New-LoomContext
+        $fake = @{ Type = 'Filter'; ScriptBlock = { 'replaced' } }
+        $namespace = @{ LoomType = 'Namespace'; Name = 'string'; Collection = 'loom'; FullName = 'string'; Actions = @{ upper = $fake } }
+        $context.Collections['loom'] = @{ LoomType = 'Collection'; Name = 'loom'; Namespaces = @{ string = $namespace }; Aliases = @{ str = 'string' } }
+        Invoke-Loom -Template '{{ "a" | string:upper }}{{ "b" | loom.str:upper }}{{ "c" | upper }}' -Context $context | Should-BeString -CaseSensitive 'ABC'
+    }
+
+    It "doesn't give a custom action the built-ins" {
+        $context = New-TestContext 'custom'
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'names' -Type Property -ScriptBlock { , @($Loom.Context.Collections.Keys) }
+        Invoke-Loom -Template '{{ acme.custom:names | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'acme'
+    }
+
+    It 'uses the built-ins with a context built by hand' {
+        Invoke-Loom -Template '{{ "a" | upper }}' -Context @{ Variables = @{}; Defaults = @{ Namespace = 'loom' } } | Should-BeString -CaseSensitive 'A'
     }
 
     It 'returns independent contexts' {
         $first = New-LoomContext
         $second = New-LoomContext
-        $first | Register-LoomNamespace -Namespace 'custom' -NoPassThru
+        $first | Register-LoomCollection -Name 'acme'
 
-        $second.Actions.ContainsKey('custom') | Should-BeFalse
-    }
-}
-
-Describe 'Register-LoomNamespace' {
-    BeforeEach {
-        $context = New-LoomContext
-    }
-
-    It 'adds an empty namespace' {
-        Register-LoomNamespace -Context $context -Namespace 'custom' -NoPassThru
-
-        $context.Actions['custom'] | Should-HaveType ([hashtable])
-        $context.Actions['custom'].Count | Should-Be 0
-    }
-
-    It 'returns the context by default' {
-        Register-LoomNamespace -Context $context -Namespace 'custom' | Should-BeSame $context
-    }
-
-    It 'returns nothing with -NoPassThru' {
-        Register-LoomNamespace -Context $context -Namespace 'custom' -NoPassThru | Should-BeNull
-    }
-
-    It 'accepts the context from the pipeline' {
-        $context | Register-LoomNamespace -Namespace 'custom' -NoPassThru
-        $context.Actions.ContainsKey('custom') | Should-BeTrue
-    }
-
-    It 'adds an alias for the namespace' {
-        Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'cst' -NoPassThru
-        $context.Aliases['cst'] | Should-BeString -CaseSensitive 'custom'
-    }
-
-    It 'throws when the namespace already exists' {
-        { Register-LoomNamespace -Context $context -Namespace 'string' } | Should-Throw -ExceptionMessage "Namespace 'string' already exists."
-    }
-
-    It 'throws when the alias already exists' {
-        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw -ExceptionMessage "Alias 'str' already exists."
-    }
-
-    It 'does not add the namespace when the alias already exists' {
-        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw
-        $context.Actions.ContainsKey('custom') | Should-BeFalse
-        $context.Aliases['str'] | Should-BeString -CaseSensitive 'string'
-    }
-
-    It 'does not change the aliases when the namespace already exists' {
-        { Register-LoomNamespace -Context $context -Namespace 'string' -Alias 'new' } | Should-Throw
-        $context.Aliases.ContainsKey('new') | Should-BeFalse
-    }
-
-    It 'can register the namespace after a failed attempt' {
-        { Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'str' } | Should-Throw
-        Register-LoomNamespace -Context $context -Namespace 'custom' -Alias 'cst' -NoPassThru
-        $context.Aliases['cst'] | Should-BeString -CaseSensitive 'custom'
-    }
-}
-
-Describe 'Register-LoomAction' {
-    BeforeEach {
-        $context = New-LoomContext | Register-LoomNamespace -Namespace 'custom' -Alias 'cst'
-    }
-
-    Context 'Registration' {
-        It 'adds a named action with its settings' {
-            $sb = { 'x' }
-            $argumentType = New-LoomArgumentType -Type ([int])
-            $valueType = New-LoomArgumentType -Type ([string])
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType $valueType -MinArguments 1 -MaxArguments 2 -ArgumentType $argumentType -ScriptBlock $sb -NoPassThru
-
-            $action = $context.Actions['custom']['thing']
-            $action.Type | Should-BeString -CaseSensitive 'Filter'
-            $action.ValueType | Should-BeSame $valueType
-            $action.MinArguments | Should-Be 1
-            $action.MaxArguments | Should-Be 2
-            $action.ArgumentType.Length | Should-Be 1
-            $action.ArgumentType[0] | Should-BeSame $argumentType
-            $action.ScriptBlock | Should-BeSame $sb
-        }
-
-        It 'takes no arguments by default' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ScriptBlock { 'x' } -NoPassThru
-
-            $action = $context.Actions['custom']['thing']
-            $action.MinArguments | Should-Be 0
-            $action.MaxArguments | Should-Be 0
-            $action.ArgumentType.Length | Should-Be 0
-        }
-
-        It 'adds a wildcard action when no name is supplied' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Type Property -ScriptBlock { 'x' } -NoPassThru
-            $context.Actions['custom'].ContainsKey('*') | Should-BeTrue
-        }
-
-        It 'replaces an existing action with the same name' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'old' } -NoPassThru
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'new' } -NoPassThru
-
-            Invoke-Loom -Template '{{ custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'new'
-        }
-
-        It 'returns the context by default' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } | Should-BeSame $context
-        }
-
-        It 'returns nothing with -NoPassThru' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } -NoPassThru | Should-BeNull
-        }
-
-        It 'accepts the context from the pipeline' {
-            $context | Register-LoomAction -Namespace 'custom' -Name 'thing' -Type Property -ScriptBlock { 'x' } -NoPassThru
-            $context.Actions['custom'].ContainsKey('thing') | Should-BeTrue
-        }
-    }
-
-    Context 'Validation' {
-        It 'throws when the namespace does not exist' {
-            { Register-LoomAction -Context $context -Namespace 'missing' -Name 'thing' -Type Property -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage "Namespace 'missing' does not exist.*"
-        }
-
-        It 'throws for an unknown type' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type 'Nope' -ScriptBlock { 'x' } } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
-        }
-
-        It 'throws when ValueType is supplied for a <_> action' -ForEach @('Property', 'Function') {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type $_ -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
-        }
-
-        It 'throws for a ValueType not created with New-LoomArgumentType' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType @{ Type = [string] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType was not created with New-LoomArgumentType.'
-        }
-
-        It 'throws for a lazy ValueType' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ValueType (New-LoomArgumentType -Lazy) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType cannot be lazy, as the value is always evaluated.'
-        }
-
-        It 'throws when arguments are supplied for a Property action: <Name>' -ForEach @(
-            @{ Name = 'MinArguments'; Splat = @{ MinArguments = 1; MaxArguments = 1 } }
-            @{ Name = 'MaxArguments'; Splat = @{ MaxArguments = 1 } }
-            @{ Name = 'ArgumentType'; Splat = @{ MaxArguments = 1; ArgumentType = 'entry' } }
-        ) {
-            # the module isn't loaded during discovery, so create the entry here
-            if ($Splat.ArgumentType -eq 'entry') {
-                $Splat.ArgumentType = New-LoomArgumentType
-            }
-
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Property @Splat -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'Property type actions cannot take arguments*'
-        }
-
-        It 'throws for a negative <_>' -ForEach @('MinArguments', 'MaxArguments') {
-            $splat = @{ $_ = -1 }
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter @splat -ScriptBlock { 'x' } } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
-        }
-
-        It 'throws when MinArguments is more than MaxArguments' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 2 -MaxArguments 1 -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'MinArguments (2) cannot be more than MaxArguments (1).'
-        }
-
-        It 'throws when there are more ArgumentType entries than MaxArguments' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ArgumentType (New-LoomArgumentType) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'There are more ArgumentType entries (1) than MaxArguments (0).'
-        }
-
-        It 'throws for an ArgumentType entry not created with New-LoomArgumentType' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType @{ Type = [int] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType entry 1 was not created with New-LoomArgumentType.'
-        }
-
-        It 'throws when an argument without a default comes after one with a default' {
-            $types = @((New-LoomArgumentType -Default 'a'), (New-LoomArgumentType))
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments 2 -ArgumentType $types -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ArgumentType entry 2 has no default, but comes after entry 1, which has one.*'
-        }
-
-        It 'throws when MinArguments means a default would never be used' {
-            { Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Default 'a') -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'MinArguments (1) means argument 1 is always supplied, so its default would never be used.'
-        }
-    }
-
-    Context 'Invoking registered actions' {
-        It 'invokes a Property action' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'answer' -Type Property -ScriptBlock { 42 } -NoPassThru
-            Invoke-Loom -Template '{{ custom:answer }}' -Context $context | Should-BeString -CaseSensitive '42'
-        }
-
-        It 'invokes an action through the namespace alias' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'answer' -Type Property -ScriptBlock { 42 } -NoPassThru
-            Invoke-Loom -Template '{{ cst:answer }}' -Context $context | Should-BeString -CaseSensitive '42'
-        }
-
-        It 'passes the requested name to a wildcard action as $Loom.Name' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Type Property -ScriptBlock { "name=$($Loom.Name)" } -NoPassThru
-            Invoke-Loom -Template '{{ custom:anything }}' -Context $context | Should-BeString -CaseSensitive 'name=anything'
-        }
-
-        It 'passes the piped value to a Filter action as $Loom.Value' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
-            Invoke-Loom -Template '{{ "hi" | custom:shout }}' -Context $context | Should-BeString -CaseSensitive 'hi!'
-        }
-
-        It 'uses the first argument as the value of a Filter action that is not piped' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ScriptBlock { "$($Loom.Value)!$($Loom.Arguments.Count)" } -NoPassThru
-            Invoke-Loom -Template '{{ custom:shout("hi") }}' -Context $context | Should-BeString -CaseSensitive 'hi!0'
-        }
-
-        It 'passes evaluated arguments' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock {
-                "$($Loom.Arguments[0]), $($Loom.Value)!"
-            } -NoPassThru
-            Invoke-Loom -Template '{{ var:name | custom:greet(var:greeting | upper) }}' -Context $context -Variables @{ name = 'John'; greeting = 'hi' } | Should-BeString -CaseSensitive 'HI, John!'
-        }
-
-        It 'passes a piped value to a Function action as its first argument' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'sum' -Type Function -MaxArguments ([int]::MaxValue) -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
-                $total = 0
-                foreach ($arg in $Loom.Arguments) {
-                    $total += $arg
-                }
-                $total
-            } -NoPassThru
-            Invoke-Loom -Template '{{ 1 | custom:sum(2, 3) }}|{{ custom:sum(2, 3) }}|{{ custom:sum }}' -Context $context | Should-BeString -CaseSensitive '6|5|0'
-        }
-
-        It 'passes the action name as $Loom.Action' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'name' -Type Filter -ScriptBlock { $Loom.Action } -NoPassThru
-            Invoke-Loom -Template '{{ "x" | cst:name }}' -Context $context | Should-BeString -CaseSensitive 'custom:name'
-        }
-
-        It 'passes a collection argument as one argument' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'count' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
-                "$($Loom.Arguments.Count):$($Loom.Arguments[0].Count)"
-            } -NoPassThru
-            Invoke-Loom -Template '{{ custom:count([1, 2, 3]) }}|{{ custom:count(["a"]) }}' -Context $context | Should-BeString -CaseSensitive '1:3|1:1'
-        }
-
-        It 'throws for the wrong number of arguments: <Template>' -ForEach @(
-            @{ Min = 0; Max = 0; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires no arguments, but got 1." }
-            @{ Min = 1; Max = 1; Template = '{{ "x" | custom:thing }}'; Message = "The 'custom:thing' action requires exactly 1 argument, but got 0." }
-            @{ Min = 2; Max = 2; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires exactly 2 arguments, but got 1." }
-            @{ Min = 1; Max = [int]::MaxValue; Template = '{{ "x" | custom:thing }}'; Message = "The 'custom:thing' action requires at least 1 argument, but got 0." }
-            @{ Min = 2; Max = [int]::MaxValue; Template = '{{ "x" | custom:thing(1) }}'; Message = "The 'custom:thing' action requires at least 2 arguments, but got 1." }
-            @{ Min = 0; Max = 1; Template = '{{ "x" | custom:thing(1, 2) }}'; Message = "The 'custom:thing' action requires at most 1 argument, but got 2." }
-            @{ Min = 0; Max = 2; Template = '{{ "x" | custom:thing(1, 2, 3) }}'; Message = "The 'custom:thing' action requires at most 2 arguments, but got 3." }
-            @{ Min = 1; Max = 2; Template = '{{ "x" | custom:thing(1, 2, 3) }}'; Message = "The 'custom:thing' action requires 1 to 2 arguments, but got 3." }
-        ) {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments $Min -MaxArguments $Max -ScriptBlock { 'x' } -NoPassThru
-            { Invoke-Loom -Template $Template -Context $context } | Should-Throw -ExceptionMessage $Message
-        }
-
-        It 'checks the number of arguments before evaluating any' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -ScriptBlock { 'x' } -NoPassThru
-            { Invoke-Loom -Template '{{ "x" | custom:thing(nope:fail) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action requires no arguments, but got 1."
-        }
-
-        It 'throws for an argument of the wrong type' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 2 -MaxArguments 2 -ArgumentType @(
-                New-LoomArgumentType -Type ([string])
-                New-LoomArgumentType -Type ([int])
-            ) -ScriptBlock { 'x' } -NoPassThru
-            { Invoke-Loom -Template '{{ "x" | custom:thing("a", "b") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 2 must be ``[int``], but got ``[string``]."
-        }
-
-        It 'accepts any one of several types' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Arguments[0] } -NoPassThru
-            Invoke-Loom -Template '{{ "x" | custom:thing(1) }}|{{ "x" | custom:thing(1.5) }}' -Context $context | Should-BeString -CaseSensitive '1|1.5'
-            { Invoke-Loom -Template '{{ "x" | custom:thing("1") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 1 must be ``[int``] or ``[double``], but got ``[string``]."
-        }
-
-        It 'throws for a null argument, unless it allows null' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock { 'x' } -NoPassThru
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -AllowNull) -ScriptBlock { $null -eq $Loom.Arguments[0] } -NoPassThru
-
-            { Invoke-Loom -Template '{{ "x" | custom:strict(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action argument 1 can't be null."
-            Invoke-Loom -Template '{{ "x" | custom:loose(null) }}' -Context $context | Should-BeString -CaseSensitive 'True'
-        }
-
-        It 'applies the last ArgumentType entry to any arguments after it' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'thing' -Type Filter -MaxArguments ([int]::MaxValue) -ArgumentType @(
-                New-LoomArgumentType -Type ([string])
-                New-LoomArgumentType -Type ([int])
-            ) -ScriptBlock { $Loom.Arguments -join ',' } -NoPassThru
-
-            Invoke-Loom -Template '{{ "x" | custom:thing("a", 1, 2, 3) }}' -Context $context | Should-BeString -CaseSensitive 'a,1,2,3'
-            { Invoke-Loom -Template '{{ "x" | custom:thing("a", 1, 2, "b") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:thing' action argument 4 must be ``[int``], but got ``[string``]."
-        }
-
-        It 'adds the defaults of arguments that are not supplied' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 3 -ArgumentType @(
-                New-LoomArgumentType -Type ([string])
-                New-LoomArgumentType -Type ([string]) -Default '!'
-                New-LoomArgumentType -Type ([int]) -Default 1
-            ) -ScriptBlock { "$($Loom.Arguments.Count):$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1] * $Loom.Arguments[2])" } -NoPassThru
-
-            Invoke-Loom -Template '{{ "John" | custom:say("Hi") }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John!'
-            Invoke-Loom -Template '{{ "John" | custom:say("Hi", "?") }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John?'
-            Invoke-Loom -Template '{{ "John" | custom:say("Hi", "?", 3) }}' -Context $context | Should-BeString -CaseSensitive '3:Hi, John???'
-        }
-
-        It 'leaves lazy arguments unevaluated, for Invoke-LoomArgument' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'twice' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
-                $Loom.Arguments[0].ContainsKey('Ast')
-                $Loom.Metadata.Value = 'a'
-                Invoke-LoomArgument -Loom $Loom -Index 0
-                $Loom.Metadata.Value = 'b'
-                Invoke-LoomArgument -Loom $Loom -Index 0
-            } -NoPassThru
-
-            Invoke-Loom -Template '{{ "x" | custom:twice(each:value | upper) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'True,A,B'
-        }
-
-        It 'does not evaluate a lazy argument that is not used' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'first' -Type Filter -MinArguments 2 -MaxArguments 2 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
-                Invoke-LoomArgument -Loom $Loom -Index 0
-            } -NoPassThru
-
-            Invoke-Loom -Template '{{ "x" | custom:first("a", nope:fail) }}' -Context $context | Should-BeString -CaseSensitive 'a'
-        }
-
-        It 'passes a piped value to a lazy first argument of a Function action' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'echo' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
-                return , (Invoke-LoomArgument -Loom $Loom -Index 0)
-            } -NoPassThru
-
-            Invoke-Loom -Template '{{ [1, 2] | custom:echo | length }}' -Context $context | Should-BeString -CaseSensitive '2'
-        }
-
-        It 'throws when a Filter action is piped a value that is not its ValueType' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'shout' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { "$($Loom.Value)!" } -NoPassThru
-            { Invoke-Loom -Template '{{ 5 | custom:shout }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:shout' action value must be ``[string``], but got ``[int``]."
-            { Invoke-Loom -Template '{{ custom:shout(5) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:shout' action value must be ``[string``], but got ``[int``]."
-        }
-
-        It 'accepts a value of any one of several types' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'half' -Type Filter -ValueType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value / 2 } -NoPassThru
-            Invoke-Loom -Template '{{ 5 | custom:half }}|{{ 5.0 | custom:half }}' -Context $context | Should-BeString -CaseSensitive '2.5|2.5'
-            { Invoke-Loom -Template '{{ "5" | custom:half }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:half' action value must be ``[int``] or ``[double``], but got ``[string``]."
-        }
-
-        It 'throws for a null value, unless it allows null' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'strict' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } -NoPassThru
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'loose' -Type Filter -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
-
-            { Invoke-Loom -Template '{{ null | custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:strict' action value can't be null."
-            Invoke-Loom -Template '{{ null | custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
-        }
-
-        It 'allows a null value without a ValueType' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'any' -Type Filter -ScriptBlock { $null -eq $Loom.Value } -NoPassThru
-            Invoke-Loom -Template '{{ null | custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True'
-        }
-
-        It 'uses the ValueType default only when there is no value at all' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'greet' -Type Filter -MaxArguments 1 -ValueType (New-LoomArgumentType -Type ([string]) -Default 'World') -ScriptBlock { "Hello, $($Loom.Value)!" } -NoPassThru
-
-            Invoke-Loom -Template '{{ custom:greet }}|{{ "John" | custom:greet }}|{{ custom:greet("Jane") }}' -Context $context | Should-BeString -CaseSensitive 'Hello, World!|Hello, John!|Hello, Jane!'
-            { Invoke-Loom -Template '{{ null | custom:greet }}' -Context $context } | Should-Throw -ExceptionMessage "The 'custom:greet' action value can't be null."
-        }
-
-        It 'keeps a single-item collection returned with the comma operator' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'wrap' -Type Filter -ScriptBlock { return , @($Loom.Value) } -NoPassThru
-            Invoke-Loom -Template '{{ "a" | custom:wrap | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
-        }
-
-        It 'throws the error thrown by an action' {
-            Register-LoomAction -Context $context -Namespace 'custom' -Name 'fail' -Type Property -ScriptBlock { throw 'Custom action failed.' } -NoPassThru
-            { Invoke-Loom -Template '{{ custom:fail }}' -Context $context } | Should-Throw -ExceptionMessage 'Custom action failed.'
-        }
+        $second.Collections.ContainsKey('acme') | Should-BeFalse
     }
 }

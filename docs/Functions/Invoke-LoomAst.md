@@ -25,10 +25,10 @@ also checks the argument's rules.
 
 ### EXAMPLE 1
 ```powershell
-Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
     $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
     "$($greeting), $($Loom.Value)!"
-} -NoPassThru
+}
 ```
 
 ## PARAMETERS

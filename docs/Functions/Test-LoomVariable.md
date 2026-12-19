@@ -22,14 +22,14 @@ Use this in custom actions to tell a missing variable from a $null one, as Get-L
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'user' -Type Property -ScriptBlock {
     if (!(Test-LoomVariable -Context $Loom.Context -Name 'name')) {
         throw "Set the 'name' variable first."
     }
 ```
 
 return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
-} -NoPassThru
+}
 
 ## PARAMETERS
 

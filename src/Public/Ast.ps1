@@ -27,10 +27,10 @@ $Loom.Metadata from inside an action so these stay available.
 When supplied, the first stage is treated as if a value was piped into it.
 
 .EXAMPLE
-Register-LoomAction -Context $context -Namespace 'greet' -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
     $greeting = Invoke-LoomAst -Ast $Loom.Arguments[0].Ast -Context $Loom.Context -Metadata $Loom.Metadata
     "$($greeting), $($Loom.Value)!"
-} -NoPassThru
+}
 #>
 function Invoke-LoomAst {
     [CmdletBinding()]

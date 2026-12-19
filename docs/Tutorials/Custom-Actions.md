@@ -1,27 +1,58 @@
 # Custom Actions
 
-## Namespaces
+## Collections and Namespaces
 
-Actions live on a context, so start with [New-LoomContext](../Functions/New-LoomContext.md), then add a namespace with [Register-LoomNamespace](../Functions/Register-LoomNamespace.md):
+An action lives in a namespace, and a namespace in a collection of your own. Both live on a context, so start with [New-LoomContext](../Functions/New-LoomContext.md):
 
 ```powershell
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'text' -Alias 'txt'
+$context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+
+$context | Get-LoomCollection -Name 'acme' |
+    Register-LoomNamespace -Name 'text' -Alias 'txt' -PassThru |
+    Register-LoomNamespace -Name 'count' -PassThru |
+    Register-LoomNamespace -Name 'config'
 ```
 
-Registering a namespace or alias that already exists throws an error.
+Templates write all three names, such as `acme.text:reverse`. A name without a collection means a built-in one (unless you [change the default](#replacing-built-in-actions)), so your names never conflict with Loom's, even if a new version adds the same namespace:
+
+| Template | Runs |
+|---|---|
+| `string:upper`, `loom.string:upper` | The built-in action |
+| `acme.string:upper` | Yours |
+
+Each function takes its parent from the pipeline, and `-PassThru` returns that parent, so calls can be chained:
+
+| To add or remove | Pipe in | Functions |
+|---|---|---|
+| A collection | The context | [Register-LoomCollection](../Functions/Register-LoomCollection.md), [Unregister-LoomCollection](../Functions/Unregister-LoomCollection.md) |
+| A namespace | [Get-LoomCollection](../Functions/Get-LoomCollection.md) | [Register-LoomNamespace](../Functions/Register-LoomNamespace.md), [Unregister-LoomNamespace](../Functions/Unregister-LoomNamespace.md) |
+| An action | [Get-LoomNamespace](../Functions/Get-LoomNamespace.md) | [Register-LoomAction](../Functions/Register-LoomAction.md), [Unregister-LoomAction](../Functions/Unregister-LoomAction.md) |
+
+- Names start with a letter, and can only have letters, digits and `_`.
+- Registering a name that already exists throws an error. Remove it first to replace it.
+- The built-in collection, `loom`, can't be changed, but yours can [extend it](#extending).
+- A collection or namespace can't be removed while another extends it.
+
+The examples below add actions to these namespaces:
+
+```powershell
+$text = $context | Get-LoomNamespace -Collection 'acme' -Name 'text'
+$count = $context | Get-LoomNamespace -Collection 'acme' -Name 'count'
+$config = $context | Get-LoomNamespace -Collection 'acme' -Name 'config'
+```
 
 ## Filters
 
 Add actions with [Register-LoomAction](../Functions/Register-LoomAction.md). The script block reads `$Loom`, and its output is the result. For a filter, the piped value is `$Loom.Value`:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'text' -Name 'reverse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+$text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
     $chars = $Loom.Value.ToCharArray()
     [array]::Reverse($chars)
     -join $chars
-} -NoPassThru
+}
 
-'{{ var:name | txt:reverse }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+'{{ var:name | acme.txt:reverse }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 # nhoJ
 ```
 
@@ -32,17 +63,17 @@ $context | Register-LoomAction -Namespace 'text' -Name 'reverse' -Type Filter -V
 Actions take no arguments unless you declare them. `-MinArguments` and `-MaxArguments` set how many (use `[int]::MaxValue` for no limit), and `-ArgumentType` sets the rules for each one, created with [New-LoomArgumentType](../Functions/New-LoomArgumentType.md). Loom checks the count, evaluates each argument, and checks its type before the script block runs, so `$Loom.Arguments` holds the values:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'text' -Name 'pad' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([int])
 ) -ScriptBlock {
     $Loom.Value.PadLeft($Loom.Arguments[0])
-} -NoPassThru
+}
 
-'[{{ var:name | text:pad(8) }}]' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+'[{{ var:name | acme.text:pad(8) }}]' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 # [    John]
 
-'{{ var:name | text:pad("8") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
-# The 'text:pad' action argument 1 must be [int], but got [string].
+'{{ var:name | acme.text:pad("8") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+# The 'acme.text:pad' action argument 1 must be [int], but got [string].
 ```
 
 [New-LoomArgumentType](../Functions/New-LoomArgumentType.md) options:
@@ -61,13 +92,13 @@ $context | Register-LoomAction -Namespace 'text' -Name 'pad' -Type Filter -Value
 A piped value becomes a function's first argument. Here the argument is optional, with a default of 3:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'text' -Name 'lorem' -Type Function -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'lorem' -Type Function -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([int]) -Default 3
 ) -ScriptBlock {
     (@('lorem', 'ipsum', 'dolor', 'sit', 'amet') | Select-Object -First $Loom.Arguments[0]) -join ' '
-} -NoPassThru
+}
 
-'{{ text:lorem }} | {{ text:lorem(2) }} | {{ 4 | text:lorem }}' | Invoke-Loom -Context $context
+'{{ acme.text:lorem }} | {{ acme.text:lorem(2) }} | {{ 4 | acme.text:lorem }}' | Invoke-Loom -Context $context
 # lorem ipsum dolor | lorem ipsum | lorem ipsum dolor sit
 ```
 
@@ -76,7 +107,7 @@ $context | Register-LoomAction -Namespace 'text' -Name 'lorem' -Type Function -M
 A `-Lazy` argument isn't evaluated until the action asks for it with [Invoke-LoomArgument](../Functions/Invoke-LoomArgument.md), so it can be skipped, or evaluated more than once, such as for each item in a loop. Its rules are still checked:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'text' -Name 'orelse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Lazy
 ) -ScriptBlock {
     if ($Loom.Value.Length -gt 0) {
@@ -84,18 +115,16 @@ $context | Register-LoomAction -Namespace 'text' -Name 'orelse' -Type Filter -Va
     }
 
     Invoke-LoomArgument -Loom $Loom -Index 0
-} -NoPassThru
+}
 
-'{{ var:title | text:orelse("(no title)") }}' | Invoke-Loom -Context $context -Variables @{ title = '' }
+'{{ var:title | acme.text:orelse("(no title)") }}' | Invoke-Loom -Context $context -Variables @{ title = '' }
 # (no title)
 ```
 
 To write a loop, copy `$Loom.Metadata` first, so your loop's `each:value` and `each:index` don't replace an outer loop's, and pass `-NewScope`, so each item gets its own [variable scope](Variables.md#scopes):
 
 ```powershell
-$context | Register-LoomNamespace -Namespace 'count' -NoPassThru
-
-$context | Register-LoomAction -Namespace 'count' -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     $Loom.Metadata = $Loom.Metadata.Clone()
@@ -107,9 +136,9 @@ $context | Register-LoomAction -Namespace 'count' -Name 'times' -Type Filter -Va
     }
 
     return , $results.ToArray()
-} -NoPassThru
+}
 
-'{{ 3 | count:times(each:index | int:multiply(10)) | join(", ") }}' | Invoke-Loom -Context $context
+'{{ 3 | acme.count:times(each:index | int:multiply(10)) | join(", ") }}' | Invoke-Loom -Context $context
 # 0, 10, 20
 ```
 
@@ -118,7 +147,7 @@ $context | Register-LoomAction -Namespace 'count' -Name 'times' -Type Filter -Va
 Read and set variables with [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md), which follow the [scope](Variables.md#scopes) rules. `$Loom.Context.Variables` only holds the outermost variables. In an [included template](Includes.md#variables), only its own variables are found:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'count' -Name 'next' -Type Property -ScriptBlock {
+$count | Register-LoomAction -Name 'next' -Type Property -ScriptBlock {
     $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
     if ($null -eq $count) {
         $count = 0
@@ -126,9 +155,9 @@ $context | Register-LoomAction -Namespace 'count' -Name 'next' -Type Property -S
 
     Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
     return ($count + 1)
-} -NoPassThru
+}
 
-'{{ count:next }}, {{ count:next }}, {{ count:next }}' | Invoke-Loom -Context $context
+'{{ acme.count:next }}, {{ acme.count:next }}, {{ acme.count:next }}' | Invoke-Loom -Context $context
 # 1, 2, 3
 ```
 
@@ -141,27 +170,64 @@ Properties take no arguments and only start a pipeline. Leave out `-Name` to han
 ```powershell
 $settings = @{ region = 'uk-south'; tier = 'standard' }
 
-$context | Register-LoomNamespace -Namespace 'config' -NoPassThru
-$context | Register-LoomAction -Namespace 'config' -Type Property -ScriptBlock {
+$config | Register-LoomAction -Type Property -ScriptBlock {
     $settings[$Loom.Name]
-}.GetNewClosure() -NoPassThru
+}.GetNewClosure()
 
-'{{ config:region }} ({{ config:tier }})' | Invoke-Loom -Context $context
+'{{ acme.config:region }} ({{ acme.config:tier }})' | Invoke-Loom -Context $context
 # uk-south (standard)
 ```
 
 `GetNewClosure()` captures `$settings`, so it's still there when the action runs.
+
+## Extending
+
+With `-Extends`, a namespace gets any action it doesn't have itself from another one. Name it as a template would: `string` is built in, and `acme.text` is yours:
+
+```powershell
+$context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'words' -Extends 'string'
+
+$context | Get-LoomNamespace -Collection 'acme' -Name 'words' | Register-LoomAction -Name 'shout' -Type Filter -ScriptBlock {
+    "$($Loom.Value)!"
+}
+
+'{{ var:name | acme.words:upper | acme.words:shout }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+# JOHN!
+```
+
+### Replacing Built-in Actions
+
+A collection can extend another too, for every namespace in it. Make it the default with `-DefaultCollection`, on [New-LoomContext](../Functions/New-LoomContext.md) or [Invoke-Loom](../Functions/Invoke-Loom.md), and templates use your actions first and the built-in ones for the rest:
+
+```powershell
+$v2 = New-LoomContext -DefaultCollection 'loomv2' | Register-LoomCollection -Name 'loomv2' -Extends 'loom' -PassThru
+$v2 | Get-LoomCollection -Name 'loomv2' | Register-LoomNamespace -Name 'string'
+
+$v2 | Get-LoomNamespace -Collection 'loomv2' -Name 'string' | Register-LoomAction -Name 'upper' -Type Filter -ScriptBlock {
+    "$($Loom.Value.ToUpperInvariant()) (v2)"
+}
+
+'{{ var:name | string:upper }}, {{ var:name | string:lower }}' | Invoke-Loom -Context $v2 -Variables @{ name = 'John' }
+# JOHN (v2), john
+
+'{{ var:name | loom.string:upper }}' | Invoke-Loom -Context $v2 -Variables @{ name = 'John' }
+# JOHN
+```
+
+- An action is looked for in the namespace itself, then the namespace it extends, then the same namespace in the collection its own collection extends.
+- Without `-Extends`, only the default collection's own actions are found, and built-in ones need their full name, such as `loom.string:upper`.
+- `upper` is short for `loom:upper`, so to replace it, add `upper` to a namespace called `loom` in your collection. The built-in `upper` always uses the built-in `string:upper`.
 
 ## Returning Collections
 
 PowerShell unrolls collections on return, so a one-item array would arrive as just the item. Use the comma operator:
 
 ```powershell
-$context | Register-LoomAction -Namespace 'text' -Name 'words' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+$text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
     return , @($Loom.Value -split '\s+')
-} -NoPassThru
+}
 
-'{{ "hello" | text:words | length }}' | Invoke-Loom -Context $context
+'{{ "hello" | acme.text:words | length }}' | Invoke-Loom -Context $context
 # 1
 ```
 
@@ -171,9 +237,9 @@ $context | Register-LoomAction -Namespace 'text' -Name 'words' -Type Filter -Val
 |---|---|
 | `Value` | The piped value (functions get it as their first argument instead) |
 | `Arguments` | The evaluated arguments, plus the defaults of any left out (lazy ones are evaluated with [Invoke-LoomArgument](../Functions/Invoke-LoomArgument.md)) |
-| `Context` | The context: `Variables`, `Actions`, `Aliases` and `Defaults` (use [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md) for variables) |
-| `Namespace` | The namespace the action was called from |
-| `Action` | The action's full name, such as `text:pad` |
+| `Context` | The context: `Variables`, `Defaults`, and the custom `Collections` (use [Get-LoomVariable](../Functions/Get-LoomVariable.md) and [Set-LoomVariable](../Functions/Set-LoomVariable.md) for variables) |
+| `Namespace` | The action's namespace, such as `acme.text` |
+| `Action` | The action's full name, such as `acme.text:pad` |
 | `Metadata` | Pipeline state, like the current loop item |
 | `Name` | The name used, for wildcard actions |
 
@@ -183,4 +249,4 @@ $context | Register-LoomAction -Namespace 'text' -Name 'words' -Type Filter -Val
 
 - 💬 Throw errors that name your action; Loom passes them on as they are.
 - ✅ Declare argument types with `-ArgumentType`, rather than checking them in the script block.
-- ♻️ Register an action again with the same name to replace it.
+- 🔒 Limit which collections a template can use with [access rules](Security.md#collections).

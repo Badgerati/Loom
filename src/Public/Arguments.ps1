@@ -27,11 +27,11 @@ Invoke-LoomArgument, which applies the same checks. Use this for arguments that 
 for each item in a loop), or only sometimes.
 
 .EXAMPLE
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Default 'Hello'
 ) -ScriptBlock {
     "$($Loom.Arguments[0]), $($Loom.Value)!"
-} -NoPassThru
+}
 
 .EXAMPLE
 New-LoomArgumentType -Type ([double]), ([int]) -AllowNull
@@ -98,13 +98,13 @@ are removed once it's evaluated, while variables that already exist are still up
 argument once per item.
 
 .EXAMPLE
-$context | Register-LoomAction -Namespace 'logic' -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     if ($Loom.Value) {
         return Invoke-LoomArgument -Loom $Loom -Index 0
     }
-} -NoPassThru
+}
 #>
 function Invoke-LoomArgument {
     [CmdletBinding()]

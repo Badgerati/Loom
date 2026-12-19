@@ -1,33 +1,12 @@
-# Access rules. $context.Access holds approve/deny lists for namespaces and, per namespace, action names, set with the
-# public Approve-/Deny-LoomNamespace and Approve-/Deny-LoomAction; there are no Invoke-Loom parameters for them.
-# Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action. Deny wins;
-# an empty approve list allows everything; names use -like wildcards; for env and var the name is the variable name.
-# Internal routing (Resolve-LoomActionByType) passes -Internal to skip the check. New dispatch paths must be checked,
-# or pass -Internal only when routing. Anything else that reads variables by name, such as loom:vars, must check them
-# as "var" names (Test-LoomAccess).
-
-function Resolve-LoomNamespace {
-    param(
-        [Parameter(Mandatory = $true)]
-        [hashtable]
-        $Context,
-
-        [Parameter(Mandatory = $true)]
-        [string]
-        $Namespace
-    )
-
-    # a namespace's own name wins over an alias with the same name
-    if ($Context.Actions.ContainsKey($Namespace)) {
-        return $Namespace
-    }
-
-    if ($Context.Aliases.ContainsKey($Namespace)) {
-        return $Context.Aliases[$Namespace]
-    }
-
-    throw "Unknown namespace: '$($Namespace)'"
-}
+# Access rules. $context.Access holds approve/deny lists for collections, for namespaces and, per namespace, for action
+# names, set with the public Approve-/Deny- functions; there are no Invoke-Loom parameters for them. Namespaces are
+# kept by full name, such as "string" or "acme.date" (src/Private/Collections.ps1).
+#
+# Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action. Deny wins at
+# every level. Once a collection or namespace is approved, a namespace needs its collection or itself to be. Action
+# names use -like wildcards; for env and var the name is the variable name. Internal routing (Resolve-LoomActionByType)
+# passes -Internal to skip the check. New dispatch paths must be checked, or pass -Internal only when routing. Anything
+# else that reads variables by name, such as loom:vars, must check them as "var" names (Test-LoomAccess).
 
 function New-LoomAccessRule {
     return @{
@@ -43,15 +22,73 @@ function Initialize-LoomAccess {
         $Context
     )
 
-    # a context built by hand may not have access rules yet
+    # a context built by hand may not have access rules yet, or only some of them
     if ($null -eq $Context.Access) {
-        $Context.Access = @{
-            Namespaces = New-LoomAccessRule
-            Actions    = @{}
+        $Context.Access = @{}
+    }
+
+    foreach ($key in @('Collections', 'Namespaces')) {
+        if ($null -eq $Context.Access[$key]) {
+            $Context.Access[$key] = New-LoomAccessRule
         }
     }
 
+    if ($null -eq $Context.Access.Actions) {
+        $Context.Access.Actions = @{}
+    }
+
     return $Context.Access
+}
+
+function Add-LoomAccessRule {
+    param(
+        # the approve and deny lists to add to
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Table,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]
+        $Name,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Approve', 'Deny')]
+        [string]
+        $Rule
+    )
+
+    foreach ($n in $Name) {
+        if ($Table[$Rule] -notcontains $n) {
+            $Table[$Rule] += $n
+        }
+    }
+}
+
+function Add-LoomAccessCollection {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string[]]
+        $Name,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Approve', 'Deny')]
+        [string]
+        $Rule
+    )
+
+    Assert-LoomTable -Value $Context -Type Context
+
+    # find every collection first, so an unknown one leaves the context untouched
+    $resolved = @(foreach ($n in $Name) {
+            (Find-LoomCollection -Context $Context -Name $n).Name
+        })
+
+    $access = Initialize-LoomAccess -Context $Context
+    Add-LoomAccessRule -Table $access.Collections -Name $resolved -Rule $Rule
 }
 
 function Add-LoomAccessNamespace {
@@ -59,6 +96,10 @@ function Add-LoomAccessNamespace {
         [Parameter(Mandatory = $true)]
         [hashtable]
         $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Collection,
 
         [Parameter(Mandatory = $true)]
         [string[]]
@@ -70,18 +111,15 @@ function Add-LoomAccessNamespace {
         $Rule
     )
 
-    # resolve every namespace first, so an unknown one leaves the context untouched
+    Assert-LoomTable -Value $Context -Type Context
+
+    # find every namespace first, so an unknown one leaves the context untouched
     $resolved = @(foreach ($ns in $Namespace) {
-            Resolve-LoomNamespace -Context $Context -Namespace $ns
+            (Find-LoomNamespace -Context $Context -Namespace "$($Collection).$($ns)").FullName
         })
 
     $access = Initialize-LoomAccess -Context $Context
-
-    foreach ($ns in $resolved) {
-        if ($access.Namespaces[$Rule] -notcontains $ns) {
-            $access.Namespaces[$Rule] += $ns
-        }
-    }
+    Add-LoomAccessRule -Table $access.Namespaces -Name $resolved -Rule $Rule
 }
 
 function Add-LoomAccessAction {
@@ -89,6 +127,10 @@ function Add-LoomAccessAction {
         [Parameter(Mandatory = $true)]
         [hashtable]
         $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Collection,
 
         [Parameter(Mandatory = $true)]
         [string]
@@ -104,18 +146,16 @@ function Add-LoomAccessAction {
         $Rule
     )
 
-    $Namespace = Resolve-LoomNamespace -Context $Context -Namespace $Namespace
+    Assert-LoomTable -Value $Context -Type Context
+
+    $fullName = (Find-LoomNamespace -Context $Context -Namespace "$($Collection).$($Namespace)").FullName
     $access = Initialize-LoomAccess -Context $Context
 
-    if (!$access.Actions.ContainsKey($Namespace)) {
-        $access.Actions[$Namespace] = New-LoomAccessRule
+    if (!$access.Actions.ContainsKey($fullName)) {
+        $access.Actions[$fullName] = New-LoomAccessRule
     }
 
-    foreach ($n in $Name) {
-        if ($access.Actions[$Namespace][$Rule] -notcontains $n) {
-            $access.Actions[$Namespace][$Rule] += $n
-        }
-    }
+    Add-LoomAccessRule -Table $access.Actions[$fullName] -Name $Name -Rule $Rule
 }
 
 function Test-LoomAccessRule {
@@ -126,15 +166,12 @@ function Test-LoomAccessRule {
 
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Rule,
-
-        [switch]
-        $Wildcard
+        $Rule
     )
 
     # deny always wins
     foreach ($pattern in $Rule.Deny) {
-        if (($Wildcard -and ($Value -like $pattern)) -or (!$Wildcard -and ($Value -ieq $pattern))) {
+        if ($Value -like $pattern) {
             return $false
         }
     }
@@ -145,12 +182,49 @@ function Test-LoomAccessRule {
     }
 
     foreach ($pattern in $Rule.Approve) {
-        if (($Wildcard -and ($Value -like $pattern)) -or (!$Wildcard -and ($Value -ieq $pattern))) {
+        if ($Value -like $pattern) {
             return $true
         }
     }
 
     return $false
+}
+
+function Test-LoomNamespaceAccess {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        # the full name
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Namespace
+    )
+
+    # a context built by hand, without access rules, allows everything
+    $access = $Context.Access
+    if ($null -eq $access) {
+        return $true
+    }
+
+    $collection = 'loom'
+    $index = $Namespace.IndexOf('.')
+    if ($index -ge 0) {
+        $collection = $Namespace.Substring(0, $index)
+    }
+
+    # deny always wins, for the collection or the namespace
+    if (($access.Collections.Deny -contains $collection) -or ($access.Namespaces.Deny -contains $Namespace)) {
+        return $false
+    }
+
+    # with nothing approved, everything is allowed - otherwise, the collection or the namespace must be
+    if (($access.Collections.Approve.Count -eq 0) -and ($access.Namespaces.Approve.Count -eq 0)) {
+        return $true
+    }
+
+    return (($access.Collections.Approve -contains $collection) -or ($access.Namespaces.Approve -contains $Namespace))
 }
 
 function Test-LoomAccess {
@@ -168,20 +242,17 @@ function Test-LoomAccess {
         $Name
     )
 
-    # a context built by hand, without access rules, allows everything
-    $access = $Context.Access
-    if ($null -eq $access) {
-        return $true
-    }
-
     # the namespace must be allowed, and then the action within it - action names can use wildcards
-    $allowed = Test-LoomAccessRule -Value $Namespace -Rule $access.Namespaces
-
-    if ($allowed -and $access.Actions.ContainsKey($Namespace)) {
-        $allowed = Test-LoomAccessRule -Value $Name -Rule $access.Actions[$Namespace] -Wildcard
+    if (!(Test-LoomNamespaceAccess -Context $Context -Namespace $Namespace)) {
+        return $false
     }
 
-    return $allowed
+    $rules = $Context.Access.Actions
+    if (($null -ne $rules) -and $rules.ContainsKey($Namespace)) {
+        return (Test-LoomAccessRule -Value $Name -Rule $rules[$Namespace])
+    }
+
+    return $true
 }
 
 function Assert-LoomAccess {

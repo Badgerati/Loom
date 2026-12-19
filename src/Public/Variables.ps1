@@ -18,9 +18,9 @@ The context to get the variable from, for example $Loom.Context.
 The name of the variable.
 
 .EXAMPLE
-$context | Register-LoomAction -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'user' -Type Property -ScriptBlock {
     return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
-} -NoPassThru
+}
 #>
 function Get-LoomVariable {
     [CmdletBinding()]
@@ -61,13 +61,13 @@ The context to look for the variable in, for example $Loom.Context.
 The name of the variable.
 
 .EXAMPLE
-$context | Register-LoomAction -Namespace 'greet' -Name 'user' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'user' -Type Property -ScriptBlock {
     if (!(Test-LoomVariable -Context $Loom.Context -Name 'name')) {
         throw "Set the 'name' variable first."
     }
 
     return "Hello, $(Get-LoomVariable -Context $Loom.Context -Name 'name')!"
-} -NoPassThru
+}
 #>
 function Test-LoomVariable {
     [CmdletBinding()]
@@ -107,13 +107,13 @@ The name of the variable. It can only have letters, digits and "_".
 The value of the variable, which can be $null.
 
 .EXAMPLE
-$context | Register-LoomAction -Namespace 'counter' -Name 'next' -Type Property -ScriptBlock {
+$context | Get-LoomNamespace -Collection 'acme' -Name 'counter' | Register-LoomAction -Name 'next' -Type Property -ScriptBlock {
     $count = Get-LoomVariable -Context $Loom.Context -Name 'count'
     if ($null -eq $count) { $count = 0 }
 
     Set-LoomVariable -Context $Loom.Context -Name 'count' -Value ($count + 1)
     return ($count + 1)
-} -NoPassThru
+}
 #>
 function Set-LoomVariable {
     [CmdletBinding()]

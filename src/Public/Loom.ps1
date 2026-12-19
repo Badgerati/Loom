@@ -33,6 +33,12 @@ An optional path to write the expanded template to, as UTF-8. When supplied, not
 An optional context from New-LoomContext, for example one with custom namespaces and actions registered. When not
 supplied, a new default context is created.
 
+.PARAMETER DefaultCollection
+The collection to use for namespaces written without one. The default is "loom", the built-in one. With a custom
+collection, "string:upper" means its "string" namespace, and "upper" means its DefaultNamespace; unless it extends
+"loom", built-in actions then need their full name, such as "loom.string:upper". When a Context is supplied, the
+value overrides the context's default collection for this call only; the context itself is not changed.
+
 .PARAMETER DefaultNamespace
 The namespace to use for actions called without one. The default is "loom". When a Context is supplied, the
 context's default namespace is used unless this parameter is supplied, in which case it applies to this call only;
@@ -142,6 +148,11 @@ function Invoke-Loom {
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string]
+        $DefaultCollection = 'loom',
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
         $DefaultNamespace = 'loom',
 
         [Parameter()]
@@ -213,21 +224,27 @@ function Invoke-Loom {
 
     # initialise a context for the templating
     if ($null -eq $Context) {
-        $Context = New-LoomContext -Variables $Variables -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -MissingVariable $MissingVariable -IncludePath $IncludePath
+        $Context = New-LoomContext -Variables $Variables -DefaultCollection $DefaultCollection -DefaultNamespace $DefaultNamespace -Depth $Depth -RegexTimeout $RegexTimeout -MaxStringLength $MaxStringLength -MaxRangeSize $MaxRangeSize -MaxIterations $MaxIterations -TrimMode $TrimMode -MissingVariable $MissingVariable -IncludePath $IncludePath
     }
     else {
+        Assert-LoomTable -Value $Context -Type Context
+
         # check every name first, so an invalid one leaves the context untouched
         $newVariables = ConvertTo-LoomVariableTable -Values $Variables
         foreach ($key in $newVariables.Keys) {
             $Context.Variables[$key] = $newVariables[$key]
         }
 
-        # copy the context and its defaults, so any overrides below only apply to this call. variables, actions and
-        # aliases are still shared with the supplied context
+        # copy the context and its defaults, so any overrides below only apply to this call. variables and
+        # collections are still shared with the supplied context
         $Context = $Context.Clone()
         $Context.Defaults = $Context.Defaults.Clone()
 
         # explicitly supplied parameters override the context's defaults
+        if ($PSBoundParameters.ContainsKey('DefaultCollection')) {
+            $Context.Defaults.Collection = $DefaultCollection
+        }
+
         if ($PSBoundParameters.ContainsKey('DefaultNamespace')) {
             $Context.Defaults.Namespace = $DefaultNamespace
         }
@@ -301,13 +318,18 @@ New-Alias -Name Loom -Value Invoke-Loom -Force
 Creates a new Loom context.
 
 .DESCRIPTION
-Creates a new context for expanding templates, with all inbuilt namespaces and actions registered. The context
-holds the template's variables, registered actions, namespace aliases, and defaults. Custom namespaces and actions
-can be added with Register-LoomNamespace and Register-LoomAction, and the context passed to Invoke-Loom.
+Creates a new context for expanding templates, to pass to Invoke-Loom. The context holds the template's variables,
+access rules and defaults, along with any custom collections of namespaces and actions, which are added with
+Register-LoomCollection, Register-LoomNamespace and Register-LoomAction. The inbuilt actions are always available.
 
 .PARAMETER Variables
 A hashtable of variables to expose to templates through the "var" namespace. It's copied, so templates don't change the
 hashtable itself. Names can only have letters, digits and "_", and any other name throws an error.
+
+.PARAMETER DefaultCollection
+The collection to use for namespaces written without one. The default is "loom", the built-in one. With a custom
+collection, "string:upper" means its "string" namespace, and "upper" means its DefaultNamespace; unless it extends
+"loom", built-in actions then need their full name, such as "loom.string:upper".
 
 .PARAMETER DefaultNamespace
 The namespace to use for actions called without one. The default is "loom".
@@ -363,6 +385,11 @@ function New-LoomContext {
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string]
+        $DefaultCollection = 'loom',
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
         $DefaultNamespace = 'loom',
 
         [Parameter()]
@@ -410,15 +437,11 @@ function New-LoomContext {
     $Variables = ConvertTo-LoomVariableTable -Values $Variables
 
     $context = @{
-        Variables = $Variables
-        Scopes    = [System.Collections.Generic.List[hashtable]]::new()
-        Actions   = @{}
-        Aliases   = @{}
-        Access    = @{
-            Namespaces = @{ Approve = @(); Deny = @() }
-            Actions    = @{}
-        }
-        Defaults  = @{
+        Variables   = $Variables
+        Scopes      = [System.Collections.Generic.List[hashtable]]::new()
+        Collections = @{}
+        Defaults    = @{
+            Collection      = $DefaultCollection
             Namespace       = $DefaultNamespace
             Depth           = $Depth
             RegexTimeout    = $RegexTimeout
@@ -431,280 +454,8 @@ function New-LoomContext {
         }
     }
 
-    # register default actions here
-    Register-LoomActionInbuilt -Context $context | Out-Null
+    # with empty access rules. the built-in actions aren't in the context, so it can't change them (see
+    # src/Private/Builtin.ps1)
+    $null = Initialize-LoomAccess -Context $context
     return $context
-}
-
-<#
-.SYNOPSIS
-Registers an action in a namespace of a Loom context.
-
-.DESCRIPTION
-Registers an action that templates can call as "namespace:name". The namespace must already exist; create it with
-Register-LoomNamespace first. An action is one of three types:
-
-- Property: used only at the start of a pipeline, with no arguments. For example "var:name".
-- Function: used anywhere and can take arguments. A piped value becomes its first argument, so
-  "10 | string:random" is the same as "string:random(10)".
-- Filter: used anywhere and can take arguments. It works on the piped value; when nothing is piped, its first
-  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value's rules can be
-  set with ValueType.
-
-Actions take no arguments by default. Declare how many they take with MinArguments and MaxArguments, and the rules
-for each one with ArgumentType. Loom checks the count, evaluates each argument, and checks its type before the action
-runs, so the action doesn't need to.
-
-The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
-("namespace:name") keys, plus Name for wildcard actions. Arguments holds the evaluated arguments, plus the default of
-any that weren't supplied. A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.
-
-.PARAMETER Context
-The context to register the action in. Can be piped in.
-
-.PARAMETER Namespace
-The namespace to register the action in.
-
-.PARAMETER Name
-The name of the action. When omitted, the action is a wildcard that handles any name in the namespace, and the
-requested name is available as $Loom.Name.
-
-.PARAMETER Type
-The type of action: Property, Function, or Filter.
-
-.PARAMETER ValueType
-The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
-default when there's no value (nothing piped, and no arguments). A value that breaks them throws an error before the
-action runs. It can't be lazy, as the value is always evaluated. When omitted, the value can be anything, including
-null. Only valid for Filter actions.
-
-.PARAMETER MinArguments
-The fewest arguments the action takes, from 0 (the default). Fewer throws an error. For a Function, a piped value
-counts as the first argument; for a Filter, the value isn't an argument.
-
-.PARAMETER MaxArguments
-The most arguments the action takes, from 0 (the default). More throws an error. Use [int]::MaxValue for no limit.
-
-.PARAMETER ArgumentType
-The rules for each argument, by position, created with New-LoomArgumentType: its types, whether it can be null, its
-default, and whether it's evaluated lazily. The last entry also applies to any arguments after it. Arguments without
-an entry can be any type, but not null. Only valid for Function and Filter actions.
-
-.PARAMETER ScriptBlock
-The logic of the action. Its output is the action's result.
-
-.PARAMETER NoPassThru
-When supplied, the context is not returned.
-
-.EXAMPLE
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
-    "Hello, $($Loom.Value)!"
-} -NoPassThru
-'{{ var:name | greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
-
-.EXAMPLE
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
-    New-LoomArgumentType -Type ([string])
-    New-LoomArgumentType -Type ([string]) -Default '!'
-) -ScriptBlock {
-    "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
-} -NoPassThru
-'{{ var:name | greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
-
-.EXAMPLE
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'setting'
-$context | Register-LoomAction -Namespace 'setting' -Type Property -ScriptBlock {
-    @{ timeout = 30; retries = 3 }[$Loom.Name]
-} -NoPassThru
-'{{ setting:timeout }}' | Invoke-Loom -Context $context
-#>
-function Register-LoomAction {
-    [CmdletBinding(DefaultParameterSetName = 'Partial')]
-    [OutputType([hashtable])]
-    param(
-        [Parameter(Mandatory = $true, Position = 0, ValueFromPipeline = $true)]
-        [hashtable]
-        $Context,
-
-        [Parameter(Mandatory = $true)]
-        [string]
-        $Namespace,
-
-        [Parameter(Mandatory = $true, ParameterSetName = 'Full')]
-        [string]
-        $Name,
-
-        [Parameter(Mandatory = $true)]
-        [ValidateSet('Property', 'Function', 'Filter')]
-        [string]
-        $Type,
-
-        [Parameter()]
-        [hashtable]
-        $ValueType = $null,
-
-        [Parameter()]
-        [ValidateRange(0, [int]::MaxValue)]
-        [int]
-        $MinArguments = 0,
-
-        [Parameter()]
-        [ValidateRange(0, [int]::MaxValue)]
-        [int]
-        $MaxArguments = 0,
-
-        [Parameter()]
-        [ValidateNotNull()]
-        [hashtable[]]
-        $ArgumentType = @(),
-
-        [Parameter(Mandatory = $true)]
-        [scriptblock]
-        $ScriptBlock,
-
-        [switch]
-        $NoPassThru
-    )
-
-    # value type is only for filters
-    if (($Type -ine 'Filter') -and ($null -ne $ValueType)) {
-        throw 'ValueType can only be specified for Filter type actions.'
-    }
-
-    if ($null -ne $ValueType) {
-        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ValueType)) {
-            throw 'ValueType was not created with New-LoomArgumentType.'
-        }
-
-        if ($ValueType.Lazy) {
-            throw 'ValueType cannot be lazy, as the value is always evaluated.'
-        }
-    }
-
-    # arguments are only for functions and filters
-    if (($Type -eq 'Property') -and (($MinArguments -gt 0) -or ($MaxArguments -gt 0) -or ($ArgumentType.Length -gt 0))) {
-        throw 'Property type actions cannot take arguments, so MinArguments, MaxArguments and ArgumentType cannot be specified.'
-    }
-
-    if ($MinArguments -gt $MaxArguments) {
-        throw "MinArguments ($($MinArguments)) cannot be more than MaxArguments ($($MaxArguments))."
-    }
-
-    if ($ArgumentType.Length -gt $MaxArguments) {
-        throw "There are more ArgumentType entries ($($ArgumentType.Length)) than MaxArguments ($($MaxArguments))."
-    }
-
-    # each entry must come from New-LoomArgumentType, and arguments with a default must come last
-    $firstDefault = -1
-    for ($i = 0; $i -lt $ArgumentType.Length; $i++) {
-        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ArgumentType[$i])) {
-            throw "ArgumentType entry $($i + 1) was not created with New-LoomArgumentType."
-        }
-
-        if ($ArgumentType[$i].HasDefault) {
-            if ($firstDefault -lt 0) {
-                $firstDefault = $i
-            }
-        }
-        elseif ($firstDefault -ge 0) {
-            throw "ArgumentType entry $($i + 1) has no default, but comes after entry $($firstDefault + 1), which has one. Arguments with a default must come last."
-        }
-    }
-
-    # a default is only used when its argument isn't supplied, which MinArguments can rule out
-    if (($firstDefault -ge 0) -and ($MinArguments -gt $firstDefault)) {
-        throw "MinArguments ($($MinArguments)) means argument $($firstDefault + 1) is always supplied, so its default would never be used."
-    }
-
-    # check namespace exists
-    if (!$Context.Actions.ContainsKey($Namespace)) {
-        throw "Namespace '$($Namespace)' does not exist. Please register it with Register-LoomNamespace before adding actions to it."
-    }
-
-    # add action to the namespace
-    if ([string]::IsNullOrEmpty($Name)) {
-        $Name = '*'
-    }
-
-    $Context.Actions[$Namespace][$Name] = @{
-        ScriptBlock  = $ScriptBlock
-        Type         = $Type
-        ValueType    = $ValueType
-        MinArguments = $MinArguments
-        MaxArguments = $MaxArguments
-        ArgumentType = $ArgumentType
-    }
-
-    # return updated context for chaining
-    if (!$NoPassThru) {
-        return $Context
-    }
-}
-
-<#
-.SYNOPSIS
-Registers a new namespace in a Loom context.
-
-.DESCRIPTION
-Registers a new namespace that actions can be added to with Register-LoomAction. Templates call those actions as
-"namespace:name", or "alias:name" when an alias is supplied. Throws if the namespace or alias already exists.
-
-.PARAMETER Context
-The context to register the namespace in. Can be piped in.
-
-.PARAMETER Namespace
-The name of the namespace.
-
-.PARAMETER Alias
-An optional short alias for the namespace.
-
-.PARAMETER NoPassThru
-When supplied, the context is not returned.
-
-.EXAMPLE
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet' -Alias 'g'
-#>
-function Register-LoomNamespace {
-    [CmdletBinding()]
-    [OutputType([hashtable])]
-    param(
-        [Parameter(Mandatory = $true, Position = 0, ValueFromPipeline = $true)]
-        [hashtable]
-        $Context,
-
-        [Parameter(Mandatory = $true)]
-        [string]
-        $Namespace,
-
-        [Parameter()]
-        [string]
-        $Alias,
-
-        [switch]
-        $NoPassThru
-    )
-
-    # validate the namespace and alias before changing the context, so a failure leaves it untouched
-    if ($Context.Actions.ContainsKey($Namespace)) {
-        throw "Namespace '$($Namespace)' already exists."
-    }
-
-    $hasAlias = ![string]::IsNullOrEmpty($Alias)
-    if ($hasAlias -and $Context.Aliases.ContainsKey($Alias)) {
-        throw "Alias '$($Alias)' already exists."
-    }
-
-    # add the namespace, and its alias if provided
-    $Context.Actions[$Namespace] = @{}
-
-    if ($hasAlias) {
-        $Context.Aliases[$Alias] = $Namespace
-    }
-
-    # return updated context for chaining
-    if (!$NoPassThru) {
-        return $Context
-    }
 }

@@ -6,8 +6,8 @@ Allows only the approved actions within a namespace of a Loom context.
 ## SYNTAX
 
 ```powershell
-Approve-LoomAction [-Context] <Hashtable> -Namespace <String> -Name <String[]> [-PassThru]
- [<CommonParameters>]
+Approve-LoomAction [-Context] <Hashtable> [-Collection <String>] -Namespace <String> -Name <String[]>
+ [-PassThru] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -58,6 +58,22 @@ Required: True
 Position: 1
 Default value: None
 Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
+### -Collection
+The collection the namespace is in.
+The default is "loom", the built-in one.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Loom
+Accept pipeline input: False
 Accept wildcard characters: False
 ```
 

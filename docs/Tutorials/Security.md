@@ -8,6 +8,8 @@ Access rules live on a context from [New-LoomContext](../Functions/New-LoomConte
 
 | Function | Does |
 |---|---|
+| [Approve-LoomCollection](../Functions/Approve-LoomCollection.md) | Allows every namespace in the approved collections |
+| [Deny-LoomCollection](../Functions/Deny-LoomCollection.md) | Blocks every namespace in a collection |
 | [Approve-LoomNamespace](../Functions/Approve-LoomNamespace.md) | Allows only the approved namespaces |
 | [Deny-LoomNamespace](../Functions/Deny-LoomNamespace.md) | Blocks namespaces |
 | [Approve-LoomAction](../Functions/Approve-LoomAction.md) | Allows only the approved actions within a namespace |
@@ -31,13 +33,34 @@ $context = New-LoomContext |
 ### Rules
 
 * 🟢 With nothing approved or denied, everything is allowed.
-* ✅ Once anything is approved, only what's approved is allowed.
+* ✅ Once any namespace or collection is approved, only approved ones are allowed. The same goes for the actions in a namespace.
 * ⛔ Anything denied is blocked, even if it's also approved.
 * 🧩 A call must pass both levels: its namespace, then its action.
 * 🎯 Action rules only affect their own namespace, so `int:random` and `string:random` can have different rules.
 * ➕ Calls add to the rules, so several can be chained.
 
 The namespace must already be registered, so a typo throws straight away. Aliases work too, and templates can't use an alias to get around a rule.
+
+### Collections
+
+Rules are for the built-in collection, `loom`, unless you give another with `-Collection`. To allow the built-in actions and some of your [custom ones](Custom-Actions.md):
+
+```powershell
+$context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+$context | Get-LoomCollection -Name 'acme' |
+    Register-LoomNamespace -Name 'text' -PassThru |
+    Register-LoomNamespace -Name 'admin'
+
+$context | Approve-LoomCollection -Name 'loom'
+$context | Approve-LoomNamespace -Collection 'acme' -Namespace 'text'
+
+'{{ acme.admin:reset }}' | Invoke-Loom -Context $context
+# Access to 'acme.admin:reset' is not allowed.
+```
+
+Rules apply to where an action comes from. If `acme.text` [extends](Custom-Actions.md#extending) `string`, denying `string` also blocks the actions `acme.text` gets from it. Replacing a built-in action doesn't block the original, which a template can still run as `loom.string:upper`: deny that one too if it matters. `-DefaultCollection` doesn't change which collection a rule is for.
+
+Rules stay when a collection, namespace or action is removed, and apply again if it's registered again.
 
 ### Names
 
