@@ -244,7 +244,7 @@ Describe 'Register-LoomStatement' {
             @{ Name = 'a branch argument of the wrong type'; Template = "{{ @acme.if false }}`n{{ @elseif 1 }}{{ @end }}"; Message = "The '@elseif' argument on line 2 must be ``[bool``], but got ``[int``]." }
             @{ Name = 'a built-in branch it does not have'; Template = '{{ @acme.none }}{{ @else }}{{ @end }}'; Message = "The '@else' statement on line 1 isn't inside an '@if' or '@acme.if' block." }
             @{ Name = 'a branch outside its block'; Template = '{{ @failed }}'; Message = "The '@failed' statement on line 1 isn't inside an '@acme.none' block." }
-            @{ Name = 'an unknown statement'; Template = '{{ @nope }}'; Message = "Unknown statement '@nope' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end." }
+            @{ Name = 'an unknown statement'; Template = '{{ @nope }}'; Message = "Unknown statement '@nope' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end." }
             @{ Name = 'a block with no end'; Template = "a`n{{ @acme.if true }}"; Message = "The '@acme.if' block on line 2 has no '@end'." }
             @{ Name = 'a branch the statement never has'; Template = '{{ @acme.none }}{{ @end }}'; Message = "The '@acme.none' statement has no '@oops' branch." }
         ) {
@@ -287,6 +287,74 @@ Describe 'Register-LoomStatement' {
         It 'returns null for an end without an argument' {
             $acme | Register-LoomStatement -Name 'one' -ScriptBlock { $null -eq (Invoke-LoomArgument -Loom $Loom -End) }
             Invoke-Loom -Template '{{ @acme.one }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+    }
+
+    Context 'Type and AllowIn' {
+        BeforeEach {
+            $acme | Register-LoomStatement -Name 'loop' -Type Loop -ArgumentType $int -ScriptBlock {
+                for ($i = 0; $i -lt $Loom.Arguments[0]; $i++) {
+                    Invoke-LoomBody -Loom $Loom -Index $i -NewScope
+                    if ($Loom.Break) { 'left'; break }
+                }
+            }
+            $acme | Register-LoomStatement -Name 'box' -ScriptBlock { "[$(Invoke-LoomBody -Loom $Loom)]" }
+            $acme | Register-LoomStatement -Name 'line' -Type Inline -ArgumentType (New-LoomArgumentType -Default '-') -ScriptBlock { $Loom.Arguments[0] }
+        }
+
+        It 'outputs an Inline statement, which has no end' {
+            Invoke-Loom -Template 'a{{ @acme.line }}{{ @acme.line "+" }}{{ @if true }}{{ @acme.line }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'a-+-'
+            { Invoke-Loom -Template '{{ @acme.line }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage "The '@end' statement on line 1 has no block to end."
+        }
+
+        It 'applies @break and @continue to a Loop' {
+            Invoke-Loom -Template '{{ @acme.loop 5 }}{{ @continue each:index | eq(1) }}{{ @break each:index | eq(3) }}{{ each:index }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive '02left'
+        }
+
+        It 'applies them to the loop around a Block, which finishes as normal' {
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}{{ @acme.box }}{{ each:value }}{{ @break each:value | eq(2) }},{{ @end }} {{ @end }}' -Context $context | Should-BeString -CaseSensitive '[1,] [2]'
+        }
+
+        It 'throws for @break in a Block that is not in a loop' {
+            { Invoke-Loom -Template '{{ @acme.box }}{{ @break }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage "The '@break' statement on line 1 isn't inside a loop."
+        }
+
+        It 'renders nothing more when a Loop does not check for @break, but still counts' {
+            $acme | Register-LoomStatement -Name 'four' -Type Loop -ScriptBlock { 1..4 | ForEach-Object { Invoke-LoomBody -Loom $Loom -Index $_ } }
+            $acme | Register-LoomStatement -Name 'forever' -Type Loop -ScriptBlock { while ($true) { Invoke-LoomBody -Loom $Loom } }
+            Invoke-Loom -Template '{{ @acme.four }}{{ each:index }}{{ @break each:index | eq(2) }},{{ @end }}' -Context $context | Should-BeString -CaseSensitive '1,2'
+            { Invoke-Loom -Template '{{ @acme.forever }}{{ @break }}{{ @end }}' -Context $context -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
+        }
+
+        It 'renders no more sections of a Block after @break' {
+            $acme | Register-LoomStatement -Name 'twice' -Branch (New-LoomStatementBranch -Name 'then') -ScriptBlock {
+                Invoke-LoomBody -Loom $Loom
+                Invoke-LoomBody -Loom $Loom -Branch 'then'
+            }
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ @acme.twice }}a{{ @break }}{{ @then }}b{{ @end }}c{{ @end }}d' -Context $context | Should-BeString -CaseSensitive 'ad'
+        }
+
+        It "isn't caught by a statement that handles errors" {
+            $acme | Register-LoomStatement -Name 'try' -ScriptBlock { try { Invoke-LoomBody -Loom $Loom } catch { 'caught' } }
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ @acme.try }}a{{ @break }}{{ @end }}{{ @end }}b' -Context $context | Should-BeString -CaseSensitive 'ab'
+        }
+
+        It 'checks AllowIn <AllowIn> before rendering' -ForEach @(
+            @{ AllowIn = 'Block'; Message = "The '@acme.one' statement on line 1 isn't inside a block."; Inside = '{{ @if true }}{{ @acme.one }}{{ @end }}' }
+            @{ AllowIn = 'Loop'; Message = "The '@acme.one' statement on line 1 isn't inside a loop."; Inside = '{{ @foreach [1] }}{{ @if true }}{{ @acme.one }}{{ @end }}{{ @end }}' }
+        ) {
+            $acme | Register-LoomStatement -Name 'one' -Type Inline -AllowIn $AllowIn -ScriptBlock { 'x' }
+            $acme | Register-LoomStatement -Name 'two' -AllowIn $AllowIn -ScriptBlock { 'y' }
+            { Invoke-Loom -Template '{{ @acme.one }}' -Context $context } | Should-Throw -ExceptionMessage $Message
+            { Invoke-Loom -Template '{{ @acme.two }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage $Message.Replace('one', 'two')
+            Invoke-Loom -Template $Inside -Context $context | Should-BeString -CaseSensitive 'x'
+        }
+
+        It 'throws for an Inline statement with branches, an end, or a section' {
+            { $acme | Register-LoomStatement -Name 'one' -Type Inline -Branch (New-LoomStatementBranch -Name 'x') -ScriptBlock {} } | Should-Throw -ExceptionMessage "An Inline statement has no section, so it can't have a Branch or End."
+            { $acme | Register-LoomStatement -Name 'one' -Type Inline -End (New-LoomStatementEnd) -ScriptBlock {} } | Should-Throw -ExceptionMessage "An Inline statement has no section, so it can't have a Branch or End."
+            $acme | Register-LoomStatement -Name 'one' -Type Inline -ScriptBlock { Invoke-LoomBody -Loom $Loom }
+            { Invoke-Loom -Template '{{ @acme.one }}' -Context $context } | Should-Throw -ExceptionMessage "Invoke-LoomBody can't be used in the '@acme.one' statement, as it's Inline, so it has no section."
         }
     }
 
@@ -499,5 +567,24 @@ Describe 'Invoke-LoomBody' {
     It 'throws for a branch that is not an entry or a name' {
         $acme | Register-LoomStatement -Name 'one' -ScriptBlock { Invoke-LoomBody -Loom $Loom -Branch @{ Name = 'x' } }
         { Invoke-Loom -Template '{{ @acme.one }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage "Branch must be an entry of `$Loom.Branches, or a branch's name."
+    }
+}
+
+Describe '<Function>' -ForEach @(
+    @{ Function = 'Exit-LoomLoop'; Expected = '1.' }
+    @{ Function = 'Step-LoomLoop'; Expected = '1.2.' }
+) {
+    BeforeEach {
+        $context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+        $acme = $context | Get-LoomCollection -Name 'acme'
+        $acme | Register-LoomStatement -Name 'one' -Type Inline -ScriptBlock ([scriptblock]::Create("$Function -Loom `$Loom; '.'"))
+    }
+
+    It 'applies to the loop around the statement, keeping its output' {
+        Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ each:value }}{{ @acme.one }}x{{ @end }}' -Context $context | Should-BeString -CaseSensitive $Expected
+    }
+
+    It 'throws when the statement is not in a loop' {
+        { Invoke-Loom -Template "a`n{{ @acme.one }}" -Context $context } | Should-Throw -ExceptionMessage "$Function can only be used inside a loop, but the '@acme.one' statement on line 2 isn't in one."
     }
 }

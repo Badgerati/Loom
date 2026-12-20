@@ -69,6 +69,43 @@ $template | Invoke-Loom -Variables @{ items = $items }
 # ALPHA, GAMMA
 ```
 
+## Break and Continue
+
+`break` leaves the innermost loop, and `continue` moves on to its next item. The current item is left out either way. Pipe in a condition, and they only apply when it's `True`; otherwise, they return their argument:
+
+```powershell
+'{{ var:nums | foreach(each:value | eq(1) | break(each:value) | int:multiply(2)) | join(",") }}' | Invoke-Loom -Variables $variables
+# 6,16
+
+'{{ var:nums | foreach(each:value | eq(1) | continue(each:value) | int:multiply(2)) | join(",") }}' | Invoke-Loom -Variables $variables
+# 6,16,12
+```
+
+| Written as | Does |
+|---|---|
+| `break()` | Always breaks |
+| `condition | break` | Breaks if `True`, otherwise returns `null` |
+| `condition | break(value)` | Breaks if `True`, otherwise returns `value` |
+
+`continue` takes the same forms, and `break(condition, value)` is the same as piping the condition in. The value is only evaluated when it's returned, so the condition can guard it:
+
+```powershell
+'{{ var:names | foreach(each:value | isnull | continue(each:value | upper)) | join(", ") }}' | Invoke-Loom -Variables @{ names = @('Ann', $null, 'Bob') }
+# ANN, BOB
+```
+
+They also work inside other actions, such as `ternary` or `switch`:
+
+```powershell
+'{{ var:tags | foreach(each:value | switch(<web: "Website", prod: break()>, "Other")) | join(", ") }}' | Invoke-Loom -Variables $variables
+# Website, Other
+```
+
+- The condition must be a boolean; `null` counts as `False`.
+- Nothing after it in the expression is run, and the expression outputs nothing.
+- In a statement loop, such as `@foreach`, they do the same as [@break and @continue](Statements.md#break-and-continue).
+- Outside a loop, they throw when they're used. An [included template](Includes.md) can't leave a loop in the template that includes it.
+
 ## Ranges
 
 Loop over numbers with [int:range](Namespaces/Int.md#range):

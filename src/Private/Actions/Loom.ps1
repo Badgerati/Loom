@@ -28,6 +28,29 @@ function Register-LoomActionLoomFunction {
         Invoke-LoomThrow -Message $Loom.Arguments[0]
     }
 
+    # leave the innermost loop, or move on to its next pass, if the condition is true - which it is without one. otherwise
+    # gives the value, which is lazy, so the condition can guard it: "each:value | isnull | continue(each:value | upper)"
+    $loopArguments = @(
+        New-LoomArgumentType -Type ([bool]) -AllowNull -Default $true
+        New-LoomArgumentType -AllowNull -Default $null -Lazy
+    )
+
+    Add-LoomAction @Parameters -Name 'break' -MaxArguments 2 -ArgumentType $loopArguments -ScriptBlock {
+        if ($Loom.Arguments[0]) {
+            return Exit-LoomLoop -Loom $Loom
+        }
+
+        return Invoke-LoomArgument -Loom $Loom -Index 1
+    }
+
+    Add-LoomAction @Parameters -Name 'continue' -MaxArguments 2 -ArgumentType $loopArguments -ScriptBlock {
+        if ($Loom.Arguments[0]) {
+            return Step-LoomLoop -Loom $Loom
+        }
+
+        return Invoke-LoomArgument -Loom $Loom -Index 1
+    }
+
     # a dictionary of every variable the template can see, or of only the named ones. reading variables here must follow
     # the access rules for "var", as "var:name" does
     Add-LoomAction @Parameters -Name 'vars' -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
@@ -174,12 +197,18 @@ function Register-LoomActionLoomFilter {
         $Loom.Metadata = $Loom.Metadata.Clone()
 
         foreach ($value in $Loom.Value) {
-            Add-LoomIteration -Context $Loom.Context
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
-
-            $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope))
             $index++
+
+            $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+            if ($Loom.Break) {
+                break
+            }
+
+            if (!$Loom.Continue) {
+                $results.Add($result)
+            }
         }
 
         return , $results.ToArray()
@@ -193,16 +222,19 @@ function Register-LoomActionLoomFilter {
         $Loom.Metadata = $Loom.Metadata.Clone()
 
         foreach ($value in $Loom.Value) {
-            Add-LoomIteration -Context $Loom.Context
             $Loom.Metadata.Value = $value
             $Loom.Metadata.Index = $index
+            $index++
 
-            $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
+            # null for "continue()", so the item is left out
+            $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+            if ($Loom.Break) {
+                break
+            }
+
             if (($result -is [bool]) -and $result) {
                 $results.Add($value)
             }
-
-            $index++
         }
 
         return , $results.ToArray()

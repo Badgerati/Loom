@@ -1819,7 +1819,7 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a second @else'; Template = "{{ @if true }}`n{{ @else }}`n{{ @else }}`n{{ @end }}"; Message = "The '@if' block on line 1 has more than one '@else' (line 3)." }
             @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 must come before the '@else' on line 1, in the '@if' block on line 1." }
             @{ Name = 'a block with no @end'; Template = "a`n`n{{ @while false }}"; Message = "The '@while' block on line 3 has no '@end'." }
-            @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end." }
+            @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end." }
             @{ Name = 'a @for with nothing after it'; Template = '{{ @for }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for'." }
             @{ Name = 'a @for with no name'; Template = '{{ @for var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for var:x'." }
             @{ Name = 'a @for with no array'; Template = '{{ @for x in }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for x in'." }
@@ -1848,6 +1848,191 @@ Describe 'Invoke-Loom' {
         It 'throws for blocks nested deeper than -Depth' {
             Invoke-Loom -Template '{{ @if true }}{{ @if true }}x{{ @end }}{{ @end }}' -Depth 2 | Should-BeString -CaseSensitive 'x'
             { Invoke-Loom -Template '{{ @if true }}{{ @if true }}{{ @if true }}x{{ @end }}{{ @end }}{{ @end }}' -Depth 2 } | Should-Throw -ExceptionMessage "The '@if' block on line 1 is nested deeper than the maximum depth of 2."
+        }
+    }
+
+    Context 'Break and continue' {
+        It 'leaves <Name> with @break, keeping the text before it' -ForEach @(
+            @{ Name = '@for'; Template = '{{ @for x in [1, 2, 3] }}a{{ @break var:x | eq(2) }}b{{ @end }}c' }
+            @{ Name = '@foreach'; Template = '{{ @foreach [1, 2, 3] }}a{{ @break each:value | eq(2) }}b{{ @end }}c' }
+            @{ Name = '@while'; Template = '{{ @while true }}a{{ @break each:index | eq(1) }}b{{ @end }}c' }
+            @{ Name = '@do'; Template = '{{ @do }}a{{ @break each:index | eq(1) }}b{{ @until false }}c' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive 'abac'
+        }
+
+        It 'moves on to the next pass of <Name> with @continue' -ForEach @(
+            @{ Name = '@for'; Template = '{{ @for x in [0, 1, 2] }}{{ var:x }}{{ @continue var:x | eq(1) }}b{{ @end }}' }
+            @{ Name = '@foreach'; Template = '{{ @foreach [0, 1, 2] }}{{ each:index }}{{ @continue each:value | eq(1) }}b{{ @end }}' }
+            @{ Name = '@while'; Template = '{{ 0 | var("n") }}{{ @while var:n | lt(3) }}{{ each:index }}{{ var:n | int:add(1) | var("n") }}{{ @continue each:index | eq(1) }}b{{ @end }}' }
+            @{ Name = '@do'; Template = '{{ @do }}{{ each:index }}{{ @continue each:index | eq(1) }}b{{ @until each:index | eq(2) }}' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive '0b12b'
+        }
+
+        It 'always applies without a condition' {
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ @break }}b{{ @end }}' | Should-BeString -CaseSensitive 'a'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ @Continue }}b{{ @end }}' | Should-BeString -CaseSensitive 'aa'
+        }
+
+        It 'ignores @<_> when the condition is false or null' -ForEach @('break', 'continue') {
+            Invoke-Loom -Template "{{ @foreach [1, 2] }}a{{ @$_ false }}b{{ @$_ null }}c{{ @end }}" | Should-BeString -CaseSensitive 'abcabc'
+        }
+
+        It 'throws for a condition that is not a bool' {
+            { Invoke-Loom -Template "{{ @foreach [1] }}`n{{ @break 1 }}{{ @end }}" } | Should-Throw -ExceptionMessage "The '@break' argument on line 2 must be ``[bool``], but got ``[int``]."
+        }
+
+        It 'goes through @if blocks, skipping the rest of them' {
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}{{ @if true }}{{ @if each:value | eq(2) }}x{{ @break }}y{{ @end }}z{{ @end }}w{{ @end }}v' | Should-BeString -CaseSensitive 'zwxv'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ @if each:value | eq(1) }}{{ @continue }}{{ @else }}x{{ @end }}y{{ @end }}' | Should-BeString -CaseSensitive 'xy'
+        }
+
+        It 'only applies to the innermost loop' {
+            Invoke-Loom -Template '{{ @for x in [1, 2] }}{{ @for y in [1, 2, 3] }}{{ @break var:y | eq(2) }}{{ var:x }}{{ var:y }} {{ @end }}; {{ @end }}' | Should-BeString -CaseSensitive '11 ; 21 ; '
+            Invoke-Loom -Template '{{ @for x in [1, 2, 3] }}{{ @foreach [1] }}a{{ @end }}{{ @break var:x | eq(2) }}b{{ @end }}' | Should-BeString -CaseSensitive 'aba'
+        }
+
+        It 'does not evaluate @until after @break, but does after @continue' {
+            Invoke-Loom -Template '{{ @do }}a{{ @break }}{{ @until throw("no") }}' | Should-BeString -CaseSensitive 'a'
+            { Invoke-Loom -Template '{{ @do }}a{{ @continue }}{{ @until throw("yes") }}' } | Should-Throw -ExceptionMessage 'yes'
+        }
+
+        It 'removes the variables of the pass' {
+            Invoke-Loom -Template '{{ @foreach [1] }}{{ 1 | var("x") }}{{ @break }}{{ @end }}{{ hasvar("x") }}' | Should-BeString -CaseSensitive 'False'
+        }
+
+        It 'removes its line when it stands alone, and works in a script' {
+            Invoke-Loom -Template "{{ @foreach [1, 2] }}`n  {{ @continue each:value | eq(1) }}`n- {{ each:value }}`n{{ @end }}" | Should-BeString -CaseSensitive "- 2`n"
+            Invoke-Loom -Template '@foreach [1, 2, 3]; @break each:value | eq(3); each:value; @end' -AsScript | Should-BeString -CaseSensitive '12'
+        }
+
+        It 'counts a pass that is cut short towards MaxIterations' {
+            { Invoke-Loom -Template '{{ @while true }}{{ @continue }}{{ @end }}' -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
+        }
+
+        It 'throws outside a loop, before rendering: <Template>' -ForEach @(
+            @{ Template = "a`n{{ @break }}"; Message = "The '@break' statement on line 2 isn't inside a loop." }
+            @{ Template = '{{ @if false }}{{ @continue }}{{ @end }}'; Message = "The '@continue' statement on line 1 isn't inside a loop." }
+            @{ Template = '{{ @foreach [] }}{{ @end }}{{ @break }}'; Message = "The '@break' statement on line 1 isn't inside a loop." }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'is the same the next time a context is used' {
+            $context = New-LoomContext
+            $template = '{{ @foreach [1, 2] }}a{{ @break }}{{ @end }}b'
+            Invoke-Loom -Template $template -Context $context | Should-BeString -CaseSensitive 'ab'
+            Invoke-Loom -Template $template -Context $context | Should-BeString -CaseSensitive 'ab'
+        }
+    }
+
+    Context 'Break and continue actions' {
+        It 'ends or moves on a foreach or where action: <Template>' -ForEach @(
+            @{ Template = '{{ var:nums | foreach(each:value | gt(5) | ternary(break(), each:value)) | join(",") }}'; Expected = '1,4' }
+            @{ Template = '{{ var:nums | foreach(each:value | gt(5) | ternary(continue(), each:value)) | join(",") }}'; Expected = '1,4,2' }
+            @{ Template = '{{ var:nums | foreach(each:value | gt(5) | break(each:value) | int:multiply(2)) | join(",") }}'; Expected = '2,8' }
+            @{ Template = '{{ var:nums | foreach(each:value | gt(5) | continue(each:value) | int:multiply(2)) | join(",") }}'; Expected = '2,8,4' }
+            @{ Template = '{{ var:nums | foreach(each:value | as:string | switch(var:cases, continue())) | join(",") }}'; Expected = 'one,two' }
+            @{ Template = '{{ var:nums | foreach(each:value | as:string | switch(<"4": "four", "8": break()>, "other")) | join(",") }}'; Expected = 'other,four' }
+            @{ Template = '{{ var:nums | where(each:value | gt(5) | break(each:value | gt(1))) | join(",") }}'; Expected = '4' }
+            @{ Template = '{{ var:nums | where(each:value | gt(5) | continue(each:value | gt(1))) | join(",") }}'; Expected = '4,2' }
+            @{ Template = '{{ var:nums | foreach(break()) | length }}'; Expected = '0' }
+        ) {
+            Invoke-Loom -Template $Template -Variables @{ nums = @(1, 4, 8, 2); cases = @{ '1' = 'one'; '2' = 'two' } } | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'accepts a piped condition, and gives null when it is not true' {
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}{{ each:value | eq(2) | break }}{{ each:value }}{{ @end }}' | Should-BeString -CaseSensitive '1'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(break(false) | isnull) | join(",") }}' | Should-BeString -CaseSensitive 'True,True'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(break(null, each:value)) | join(",") }}' | Should-BeString -CaseSensitive '1,2'
+        }
+
+        It 'keeps a value that is a single-item array' {
+            Invoke-Loom -Template '{{ [1] | foreach(false | break([5]) | is:array) | join(",") }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'applies to a statement loop: <Template>' -ForEach @(
+            @{ Template = '{{ @foreach [1, 2, 3] }}a{{ break(each:value | eq(2)) }}b{{ @end }}c'; Expected = 'abac' }
+            @{ Template = '{{ @foreach [1, 2, 3] }}a{{ continue(each:value | eq(2)) }}b{{ @end }}c'; Expected = 'abaabc' }
+            @{ Template = '{{ @foreach [1, 2] }}a{{ @if true }}b{{ break() }}c{{ @end }}d{{ @end }}e'; Expected = 'abe' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'stops the rest of its expression: <Expression>' -ForEach @(
+            @{ Expression = 'break() | throw("no")' }
+            @{ Expression = '[1, break(), throw("no")]' }
+            @{ Expression = '["a", break()]' }
+            @{ Expression = '{0}a: break(), b: throw("no"){1}' }
+            @{ Expression = 'string:repeat("a", break())' }
+            @{ Expression = 'upper(break())' }
+            @{ Expression = 'break() | foreach(throw("no"))' }
+            @{ Expression = 'coalesce(null, break(), throw("no"))' }
+            @{ Expression = 'null | default(break()) | throw("no")' }
+            @{ Expression = 'and(true, break(), throw("no"))' }
+            @{ Expression = 'or(false, break(), throw("no"))' }
+            @{ Expression = 'true | ternary(false | ternary(1, break()), 2)' }
+            @{ Expression = 'break(break())' }
+        ) {
+            $text = $Expression -replace '\{0\}', '<' -replace '\{1\}', '>'
+            Invoke-Loom -Template "{{ @foreach [1, 2] }}a{{ $text }}b{{ @end }}c" | Should-BeString -CaseSensitive 'ac'
+        }
+
+        It 'does not run a statement whose argument breaks: <Template>' -ForEach @(
+            @{ Template = '{{ @foreach [1, 2] }}a{{ @if break() }}b{{ @else }}c{{ @end }}d{{ @end }}e'; Expected = 'ae' }
+            @{ Template = '{{ @foreach [1, 2] }}a{{ @if false }}b{{ @elseif break() }}c{{ @elseif throw("no") }}d{{ @else }}e{{ @end }}f{{ @end }}g'; Expected = 'ag' }
+            @{ Template = '{{ @foreach [1, 2] }}a{{ @for x in break() }}b{{ @end }}c{{ @end }}d'; Expected = 'ad' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'applies to the loop outside in @while and @until, keeping their text' {
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ 0 | var("n") }}{{ @while var:n | eq(2) | ternary(break(), true) }}b{{ var:n | int:add(1) | var("n") }}{{ @end }}c{{ @end }}d' | Should-BeString -CaseSensitive 'abbd'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ @do }}b{{ @until continue() }}c{{ @end }}d' | Should-BeString -CaseSensitive 'ababd'
+        }
+
+        It 'only applies to the innermost loop' {
+            Invoke-Loom -Template '{{ [1, 2] | foreach([1, 2, 3] | foreach(each:value | eq(3) | break(each:value)) | join("")) | join(",") }}' | Should-BeString -CaseSensitive '12,12'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ [1] | foreach(break()) }}x{{ @end }}' | Should-BeString -CaseSensitive 'xx'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(break() | foreach(1)) | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'throws outside a loop: <Template>' -ForEach @(
+            @{ Template = '{{ break() }}'; Action = 'break' }
+            @{ Template = '{{ true | continue }}'; Action = 'continue' }
+            @{ Template = '{{ @foreach [1] }}{{ [1] | foreach(1) }}{{ @end }}{{ break() }}'; Action = 'break' }
+            @{ Template = '{{ [1] | length | eq(1) | break(2) }}'; Action = 'break' }
+            @{ Template = '{{ @do }}{{ @until break() }}'; Action = 'break' }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The 'loom:$($Action)' action can only be used inside a loop."
+        }
+
+        It 'throws for a condition that is not a bool' {
+            { Invoke-Loom -Template '{{ [1] | foreach(break(1)) }}' } | Should-Throw -ExceptionMessage "The 'loom:break' action argument 1 must be ``[bool``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ ["a"] | foreach(each:value | continue) }}' } | Should-Throw -ExceptionMessage "The 'loom:continue' action argument 1 must be ``[bool``], but got ``[string``]."
+        }
+
+        It 'only evaluates the value when the loop is not left' {
+            Invoke-Loom -Template '{{ ["a", "", "b"] | foreach(each:value | isempty | continue(each:value | isempty | ternary(throw("no"), each:value | upper))) | join(",") }}' | Should-BeString -CaseSensitive 'A,B'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(break(true, throw("no"))) | length }}' | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'can leave the loop from the value' {
+            Invoke-Loom -Template '{{ [1, 2, 3, 4] | foreach(each:value | eq(1) | continue(each:value | eq(4) | break(each:value))) | join(",") }}' | Should-BeString -CaseSensitive '2,3'
+        }
+
+        It 'can not leave a loop from an included template' {
+            $path = Join-Path (Join-Path $fixtures 'include') 'break.txt'
+            { Invoke-Loom -Template '{{ @foreach [1] }}{{ template:include(var:path) }}{{ @end }}' -Variables @{ path = $path } -IncludePath (Join-Path $fixtures 'include') } | Should-Throw -ExceptionMessage '*can only be used inside a loop.'
+        }
+
+        It 'removes the variables of the pass' {
+            Invoke-Loom -Template '{{ [1] | foreach(["a" | var("x"), break()]) }}{{ hasvar("x") }}' | Should-BeString -CaseSensitive 'False'
+        }
+
+        It 'counts each pass towards MaxIterations' {
+            { Invoke-Loom -Template '{{ int:range(20) | foreach(continue()) }}' -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
         }
     }
 

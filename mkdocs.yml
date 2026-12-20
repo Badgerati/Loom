@@ -106,6 +106,7 @@ nav:
       - Deny-LoomAction: Functions/Deny-LoomAction.md
       - Deny-LoomCollection: Functions/Deny-LoomCollection.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
+      - Exit-LoomLoop: Functions/Exit-LoomLoop.md
       - Get-LoomCollection: Functions/Get-LoomCollection.md
       - Get-LoomNamespace: Functions/Get-LoomNamespace.md
       - Get-LoomVariable: Functions/Get-LoomVariable.md
@@ -122,6 +123,7 @@ nav:
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
       - Register-LoomStatement: Functions/Register-LoomStatement.md
       - Set-LoomVariable: Functions/Set-LoomVariable.md
+      - Step-LoomLoop: Functions/Step-LoomLoop.md
       - Test-LoomVariable: Functions/Test-LoomVariable.md
       - Unregister-LoomAction: Functions/Unregister-LoomAction.md
       - Unregister-LoomCollection: Functions/Unregister-LoomCollection.md

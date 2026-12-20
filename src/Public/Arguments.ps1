@@ -87,8 +87,12 @@ against the argument's rules, throwing the same errors as for other arguments.
 An argument that isn't lazy has already been evaluated, so its value is returned as it is. An argument that wasn't
 supplied, and has no default, returns $null.
 
+If the template leaves a loop in the argument, such as with "break()", the action ends there, without a result. An action
+that is itself a loop uses Loop, so it's that loop that ends.
+
 In a statement, from Register-LoomStatement, it also evaluates the argument of a branch or of the statement's end.
-These are never evaluated before the script block runs.
+These are never evaluated before the script block runs. If the template leaves the loop around the statement in one, it
+returns $null, and $Loom.Break is $true.
 
 .PARAMETER Loom
 The $Loom hashtable of the running action or statement.
@@ -104,6 +108,11 @@ with that name. Returns $null if the template doesn't have the branch, or the br
 In a statement, evaluates the argument of its end. It can read the variables of the last section that was rendered with
 Invoke-LoomBody, even those in a new scope.
 
+.PARAMETER Loop
+In an action, evaluates the argument as one pass of a loop, so "break()" and "continue()" in it apply to this action. After
+either, $null is returned, and $Loom.Break or $Loom.Continue is $true: check both before using the result. Each call counts
+towards MaxIterations.
+
 .PARAMETER NewScope
 When supplied, the argument is evaluated in a new variable scope, like each item of "foreach". Variables it creates
 are removed once it's evaluated, while variables that already exist are still updated. Use this when evaluating an
@@ -116,6 +125,23 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
     if ($Loom.Value) {
         return Invoke-LoomArgument -Loom $Loom -Index 0
     }
+}
+
+.EXAMPLE
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    New-LoomArgumentType -Lazy -AllowNull
+) -ScriptBlock {
+    $Loom.Metadata = $Loom.Metadata.Clone()
+
+    $results = for ($i = 0; $i -lt $Loom.Value; $i++) {
+        $Loom.Metadata.Index = $i
+        $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+        if ($Loom.Break) { break }
+        if ($Loom.Continue) { continue }
+        $result
+    }
+
+    return , @($results)
 }
 
 .EXAMPLE
@@ -149,6 +175,10 @@ function Invoke-LoomArgument {
         [switch]
         $End,
 
+        [Parameter(ParameterSetName = 'Index')]
+        [switch]
+        $Loop,
+
         [switch]
         $NewScope
     )
@@ -167,6 +197,12 @@ function Invoke-LoomArgument {
             if ($null -ne $Loom.LastMetadata) {
                 $metadata = $Loom.LastMetadata
                 $lastScope = $Loom.LastScope
+
+                # but it isn't part of the pass, so "break()" in it is for the loop around this one
+                if ($metadata.InLoop -and !$Loom.Metadata.InLoop) {
+                    $metadata = $metadata.Clone()
+                    $metadata.Remove('InLoop')
+                }
             }
         }
         else {
@@ -185,7 +221,12 @@ function Invoke-LoomArgument {
         }
 
         try {
-            return , (Get-LoomStatementArgument -Ast $part.Ast -ArgumentType $part.Definition.ArgumentType -Description "The '@$($part.Definition.Name)' argument on line $($part.Line)" -Context $Loom.Context -Metadata $metadata)
+            $value = Get-LoomStatementArgument -Ast $part.Ast -ArgumentType $part.Definition.ArgumentType -Description "The '@$($part.Definition.Name)' argument on line $($part.Line)" -Context $Loom.Context -Metadata $metadata
+            if ($null -ne $Loom.Context.LoopSignal) {
+                $Loom.Break = $true
+            }
+
+            return , $value
         }
         finally {
             if ($NewScope) {
@@ -195,6 +236,19 @@ function Invoke-LoomArgument {
             if ($null -ne $lastScope) {
                 Pop-LoomScope -Context $Loom.Context
             }
+        }
+    }
+
+    if ($Loop) {
+        if ($null -ne $Loom.Node) {
+            throw "Invoke-LoomArgument -Loop can only be used in an action. For a statement, use Register-LoomStatement -Type Loop."
+        }
+
+        # each call is a loop pass, even after the loop has been left, in case the script never checks for that
+        Add-LoomIteration -Context $Loom.Context
+        $Loom.Continue = $false
+        if ($Loom.Break) {
+            return $null
         }
     }
 
@@ -217,13 +271,45 @@ function Invoke-LoomArgument {
         Push-LoomScope -Context $Loom.Context
     }
 
+    # the metadata may be shared with the loop around the action, so InLoop is put back afterwards
+    if ($Loop) {
+        if ($null -eq $Loom.Metadata) {
+            $Loom.Metadata = @{}
+        }
+
+        $wasInLoop = $Loom.Metadata.InLoop
+        $Loom.Metadata.InLoop = $true
+    }
+
     try {
         $value = Invoke-LoomAst -Ast $argument.Ast -Context $Loom.Context -Metadata $Loom.Metadata
     }
     finally {
+        if ($Loop) {
+            $Loom.Metadata.InLoop = $wasInLoop
+        }
+
         if ($NewScope) {
             Pop-LoomScope -Context $Loom.Context
         }
+    }
+
+    # "break()" or "continue()" in it, so there's no value (src/Private/StatementDefinitions.ps1)
+    if ($null -ne $Loom.Context.LoopSignal) {
+        if ($Loop) {
+            $Loom.Break = ($Loom.Context.LoopSignal -ieq 'Break')
+            $Loom.Continue = !$Loom.Break
+            $Loom.Context.LoopSignal = $null
+            return $null
+        }
+
+        # a statement keeps the text it has output so far, so it's left to finish
+        if ($null -ne $Loom.Node) {
+            $Loom.Break = $true
+            return $null
+        }
+
+        throw (New-LoomLoopStop)
     }
 
     $description = "The '$($Loom.Action)' action argument $($Index + 1)"

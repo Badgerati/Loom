@@ -121,7 +121,15 @@ $text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomArgu
 # (no title)
 ```
 
-To write a loop, copy `$Loom.Metadata` first, so your loop's `each:value` and `each:index` don't replace an outer loop's, and pass `-NewScope`, so each item gets its own [variable scope](Variables.md#scopes):
+If the template [leaves a loop](Loops.md#break-and-continue) in a lazy argument, such as with `break()`, your action ends there, so it doesn't need to check.
+
+### Loops
+
+To write a loop:
+
+- Copy `$Loom.Metadata` first, so your loop's `each:value` and `each:index` don't replace an outer loop's.
+- Pass `-NewScope`, so each item gets its own [variable scope](Variables.md#scopes).
+- Pass `-Loop`, so `break` and `continue` apply to your action, and each pass counts towards the [loop limit](Statements.md#loop-limit). Check `$Loom.Break` and `$Loom.Continue` before using the result.
 
 ```powershell
 $count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
@@ -132,7 +140,12 @@ $count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgu
 
     for ($i = 0; $i -lt $Loom.Value; $i++) {
         $Loom.Metadata.Index = $i
-        $results.Add((Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope))
+
+        $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+        if ($Loom.Break) { break }
+        if ($Loom.Continue) { continue }
+
+        $results.Add($result)
     }
 
     return , $results.ToArray()
@@ -140,7 +153,12 @@ $count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgu
 
 '{{ 3 | acme.count:times(each:index | int:multiply(10)) | join(", ") }}' | Invoke-Loom -Context $context
 # 0, 10, 20
+
+'{{ 9 | acme.count:times(each:index | eq(2) | break(each:index)) | join(", ") }}' | Invoke-Loom -Context $context
+# 0, 1
 ```
+
+Without `-Loop`, they apply to the loop around your action instead. Your own actions can do the same as `break` and `continue`, with [Exit-LoomLoop](../Functions/Exit-LoomLoop.md) and [Step-LoomLoop](../Functions/Step-LoomLoop.md).
 
 ## Variables
 
@@ -242,6 +260,7 @@ $text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomArgum
 | `Action` | The action's full name, such as `acme.text:pad` |
 | `Metadata` | Pipeline state, like the current loop item |
 | `Name` | The name used, for wildcard actions |
+| `Break`, `Continue` | Whether the template used `break` or `continue` in the last pass, with [-Loop](#loops) |
 
 [ConvertTo-LoomString](../Functions/ConvertTo-LoomString.md) turns any value into the text Loom would output.
 

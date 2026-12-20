@@ -27,7 +27,7 @@ Add-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Argument
   - `-AllowNull`: otherwise `$null` throws. Needed for comparisons (`eq(null)`) and arguments passed through to another action.
   - `-Default`: makes the argument optional, and its value is added to `$Loom.Arguments`. Defaults must come last, after `-MinArguments`. Don't use defaults when the number of arguments changes what they mean (such as `range(end)` versus `range(start, end)`). Declare the types, then branch on `$Loom.Arguments.Count`.
   - `-Lazy`: the argument stays `@{ Ast = ... }`. Use it when the argument is evaluated per item (`foreach`, `where`), or only sometimes (`ternary`, `default`, `coalesce`, `and`, `or`). Evaluate it with `Invoke-LoomArgument -Loom $Loom -Index $i`, which uses the current `$Loom.Metadata` and applies the same checks. Lazy arguments usually need `-AllowNull`.
-  - **Loops:** set `$Loom.Metadata = $Loom.Metadata.Clone()` before the loop, so its `Value`/`Index` don't replace an outer loop's, and evaluate each item with `Invoke-LoomArgument ... -NewScope`, so variables created for an item don't outlive it (see `foreach` and `where` in `Loom.ps1`).
+  - **Loops:** set `$Loom.Metadata = $Loom.Metadata.Clone()` before the loop, so its `Value`/`Index` don't replace an outer loop's, and evaluate each item with `Invoke-LoomArgument ... -NewScope -Loop`, so variables created for an item don't outlive it, the pass counts towards `MaxIterations`, and `break()`/`continue()` apply to this loop. Check `$Loom.Break` and `$Loom.Continue` before using the result (see `foreach` and `where` in `Loom.ps1`).
 - Share an entry or a splat between actions with the same arguments (see `$intArgument` in `Int.ps1`).
 
 ## The script block

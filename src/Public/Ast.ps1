@@ -72,10 +72,19 @@ function Invoke-LoomAst {
         $InPipeline = $true
     }
 
-    # loop through each resolver in the AST, invoking it with the current value and context
+    # loop through each resolver in the AST, invoking it with the current value and context - but once the template has
+    # left the loop's pass, such as with "break()", nothing more is run (src/Private/StatementDefinitions.ps1)
     foreach ($resolver in $Ast) {
+        if ($null -ne $Context.LoopSignal) {
+            return $null
+        }
+
         $Value = Invoke-LoomResolver -Resolver $resolver -Value $Value -Context $Context -Metadata $Metadata -InPipeline:$InPipeline
         $InPipeline = $true
+    }
+
+    if ($null -ne $Context.LoopSignal) {
+        return $null
     }
 
     # return the value as a single object, so a collection isn't unrolled

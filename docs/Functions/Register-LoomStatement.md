@@ -6,9 +6,9 @@ Adds a custom control statement to a collection.
 ## SYNTAX
 
 ```powershell
-Register-LoomStatement [-Collection] <Hashtable> -Name <String> [-ArgumentType <Hashtable>] [-NamedArgument]
- [-Branch <Hashtable[]>] [-End <Hashtable>] -ScriptBlock <ScriptBlock> [-PassThru]
- [<CommonParameters>]
+Register-LoomStatement [-Collection] <Hashtable> -Name <String> [-Type <String>] [-AllowIn <String>]
+ [-ArgumentType <Hashtable>] [-NamedArgument] [-Branch <Hashtable[]>] [-End <Hashtable>]
+ -ScriptBlock <ScriptBlock> [-PassThru] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -30,7 +30,10 @@ $Loom has these keys:
 - Branches: the branches used in the template, in order.
 Each has a Name, and can be passed to Invoke-LoomBody and
   Invoke-LoomArgument.
+- Break: whether the template has left the loop, such as with "@break".
+A Loop should check it after each pass.
 - Context: the context, for functions such as Get-LoomVariable and Set-LoomVariable.
+- Metadata: the Value and Index of the loop around the statement, if any.
 - Statement: the statement's full name, such as "@acme.retry", for error messages.
 
 Branches split the section into several, like "@else" does for "@if".
@@ -66,9 +69,12 @@ Invoke-LoomBody -Loom $Loom
 
 ### EXAMPLE 3
 ```powershell
-$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'for' -ArgumentType (New-LoomArgumentType -Type ([array])) -NamedArgument -ScriptBlock {
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'for' -Type Loop -ArgumentType (New-LoomArgumentType -Type ([array])) -NamedArgument -ScriptBlock {
     foreach ($item in $Loom.Arguments[0]) {
         Invoke-LoomBody -Loom $Loom -Variables @{ $Loom.ArgumentName = $item }
+        if ($Loom.Break) {
+            break
+        }
     }
 }
 ```
@@ -106,6 +112,44 @@ Aliases:
 Required: True
 Position: Named
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Type
+What kind of statement it is:
+
+- Block: the default.
+It has a section under it, such as "@if".
+"@break" and "@continue" inside it apply to the loop around it.
+- Loop: it has a section, and "@break" and "@continue" inside it apply to this statement.
+- Inline: it has no section, branches or end, such as "@break".
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Block
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AllowIn
+Where templates can use the statement: "Any", the default, for anywhere; "Block" for inside any block, including a
+loop; or "Loop" for inside a loop, at any level.
+Templates are checked before anything is output.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Any
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -153,8 +197,8 @@ The branches the statement can have, from New-LoomStatementBranch.
 None can have the same name as another, or as the
 end.
 Templates must use them in this order.
-They're all
-optional: a branch with an argument can be used any number of times, and one without can be used once.
+They're all optional: a branch with an argument can be used any number of
+times, and one without can be used once.
 
 ```yaml
 Type: Hashtable[]

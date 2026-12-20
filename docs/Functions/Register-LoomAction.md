@@ -45,7 +45,8 @@ Loom checks the count, evaluates each argument, and checks its type before the a
 runs, so the action doesn't need to.
 
 The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
-("collection.namespace:name") keys, plus Name for wildcard actions.
+("collection.namespace:name") keys, plus Name for wildcard actions, and Break and Continue for ones that loop, set by
+Invoke-LoomArgument -Loop.
 Arguments holds the evaluated arguments, plus the default of
 any that weren't supplied.
 A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.

@@ -283,6 +283,11 @@ function Invoke-LoomResolver {
         $items = [System.Collections.Generic.List[object]]::new()
         foreach ($item in $Resolver.Items) {
             $items.Add((Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata))
+
+            # the item left the loop's pass, such as with "break()", so there's no array
+            if ($null -ne $Context.LoopSignal) {
+                return $null
+            }
         }
 
         Assert-LoomArrayType -Items $items
@@ -429,6 +434,11 @@ function Invoke-LoomResolverAction {
             }
             else {
                 $Value = Invoke-LoomAst -Ast $first.Ast -Context $Context -Metadata $Metadata
+
+                # the value left the loop's pass, such as with "break()", so the action isn't run
+                if ($null -ne $Context.LoopSignal) {
+                    return $null
+                }
             }
         }
 
@@ -477,6 +487,10 @@ function Invoke-LoomResolverAction {
         $argumentValue = $item.Value
         if (!$item.Evaluated) {
             $argumentValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
+
+            if ($null -ne $Context.LoopSignal) {
+                return $null
+            }
         }
 
         Assert-LoomArgumentValue -ArgumentType $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
@@ -509,6 +523,8 @@ function Invoke-LoomResolverAction {
         Namespace     = $Namespace
         Action        = $actionName
         Metadata      = $Metadata
+        Break         = $false
+        Continue      = $false
     }
 
     # functions have no value - it's their first argument
@@ -530,6 +546,11 @@ function Invoke-LoomResolverAction {
         $result = $action.ScriptBlock.InvokeWithContext($null, $variables)
     }
     catch [System.Management.Automation.MethodInvocationException] {
+        # a lazy argument left the loop's pass, which ends the action without a result
+        if (Test-LoomLoopStop -Exception $_.Exception.InnerException) {
+            return $null
+        }
+
         # rethrow the action's own error, rather than the "Exception calling InvokeWithContext" wrapper
         # - this keeps its error record, so the LoomTemplateThrow ID of loom:throw/assert survives lazy arguments, loops
         # and includes

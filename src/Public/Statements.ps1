@@ -14,7 +14,9 @@ section as text, as many times as needed. Everything it returns is output. $Loom
 - ArgumentName: the name written before "in", with NamedArgument.
 - Branches: the branches used in the template, in order. Each has a Name, and can be passed to Invoke-LoomBody and
   Invoke-LoomArgument.
+- Break: whether the template has left the loop, such as with "@break". A Loop should check it after each pass.
 - Context: the context, for functions such as Get-LoomVariable and Set-LoomVariable.
+- Metadata: the Value and Index of the loop around the statement, if any.
 - Statement: the statement's full name, such as "@acme.retry", for error messages.
 
 Branches split the section into several, like "@else" does for "@if". They're written without the collection, such as
@@ -27,6 +29,17 @@ The collection to add the statement to, from Get-LoomCollection. Can be piped in
 The name of the statement, with or without the "@". It must start with a letter, and can only have letters, digits and
 "_".
 
+.PARAMETER Type
+What kind of statement it is:
+
+- Block: the default. It has a section under it, such as "@if". "@break" and "@continue" inside it apply to the loop around it.
+- Loop: it has a section, and "@break" and "@continue" inside it apply to this statement.
+- Inline: it has no section, branches or end, such as "@break".
+
+.PARAMETER AllowIn
+Where templates can use the statement: "Any", the default, for anywhere; "Block" for inside any block, including a
+loop; or "Loop" for inside a loop, at any level. Templates are checked before anything is output.
+
 .PARAMETER ArgumentType
 The rules for the statement's argument, from New-LoomArgumentType. When omitted, the statement takes no argument. One
 with a default is optional, and one that's lazy is evaluated with Invoke-LoomArgument.
@@ -38,8 +51,8 @@ it with the Variables parameter of Invoke-LoomBody.
 
 .PARAMETER Branch
 The branches the statement can have, from New-LoomStatementBranch. None can have the same name as another, or as the
-end. Templates must use them in this order. They're all
-optional: a branch with an argument can be used any number of times, and one without can be used once.
+end. Templates must use them in this order. They're all optional: a branch with an argument can be used any number of
+times, and one without can be used once.
 
 .PARAMETER End
 What closes the statement, from New-LoomStatementEnd. The default is "@end", with no argument.
@@ -72,9 +85,12 @@ $context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'unles
 '{{ @acme.unless var:ok }}down{{ @else }}up{{ @end }}' | Invoke-Loom -Context $context -Variables @{ ok = $true }
 
 .EXAMPLE
-$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'for' -ArgumentType (New-LoomArgumentType -Type ([array])) -NamedArgument -ScriptBlock {
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'for' -Type Loop -ArgumentType (New-LoomArgumentType -Type ([array])) -NamedArgument -ScriptBlock {
     foreach ($item in $Loom.Arguments[0]) {
         Invoke-LoomBody -Loom $Loom -Variables @{ $Loom.ArgumentName = $item }
+        if ($Loom.Break) {
+            break
+        }
     }
 }
 
@@ -91,6 +107,16 @@ function Register-LoomStatement {
         [Parameter(Mandatory = $true)]
         [string]
         $Name,
+
+        [Parameter()]
+        [ValidateSet('Block', 'Loop', 'Inline')]
+        [string]
+        $Type = 'Block',
+
+        [Parameter()]
+        [ValidateSet('Any', 'Block', 'Loop')]
+        [string]
+        $AllowIn = 'Any',
 
         [Parameter()]
         [hashtable]
@@ -122,7 +148,7 @@ function Register-LoomStatement {
     Assert-LoomRegisteredName -Name $Name -Kind 'statement'
     Assert-LoomStatementArgumentType -ArgumentType $ArgumentType
 
-    Add-LoomStatement -Collection $Collection -Name $Name -ArgumentType $ArgumentType -NamedArgument:$NamedArgument -Branch $Branch -End $End -ScriptBlock $ScriptBlock
+    Add-LoomStatement -Collection $Collection -Name $Name -Type $Type -AllowIn $AllowIn -ArgumentType $ArgumentType -NamedArgument:$NamedArgument -Branch $Branch -End $End -ScriptBlock $ScriptBlock
 
     if ($PassThru) {
         return $Collection
@@ -277,6 +303,9 @@ the script block of Register-LoomStatement, once for each time the section shoul
 Calls count as loop passes towards MaxIterations, so a statement that never stops still ends with an error. Only the first
 call without Value, Index, Variables or NewScope is free, for statements that render one section, like "@if".
 
+After "@break" or "@continue", the rest of the section isn't rendered. Once the loop has been left, $Loom.Break is $true in
+a statement with the Loop type, and any further calls return nothing.
+
 .PARAMETER Loom
 The $Loom hashtable of the running statement.
 
@@ -300,9 +329,12 @@ A hashtable of variables for this section only, such as the item of a loop. They
 same name as a variable outside hides it, without changing it. Names can only have letters, digits and "_".
 
 .EXAMPLE
-$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'repeat' -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'repeat' -Type Loop -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
     for ($i = 0; $i -lt $Loom.Arguments[0]; $i++) {
         Invoke-LoomBody -Loom $Loom -Index $i -NewScope
+        if ($Loom.Break) {
+            break
+        }
     }
 }
 
@@ -341,6 +373,17 @@ function Invoke-LoomBody {
 
     Assert-LoomStatementRunning -Loom $Loom -Name 'Invoke-LoomBody'
 
+    $definition = $Loom.Node.Definition
+    if ($definition.Role -ieq 'Inline') {
+        throw "Invoke-LoomBody can't be used in the '$($Loom.Statement)' statement, as it's Inline, so it has no section."
+    }
+
+    # this loop, or one around it, has been left. it still counts, in case the script never checks for that
+    if ($Loom.Break -or ($null -ne $Loom.Context.LoopSignal)) {
+        Add-LoomIteration -Context $Loom.Context
+        return ''
+    }
+
     $nodes = $Loom.Node.Body
     if ($PSBoundParameters.ContainsKey('Branch')) {
         $found = Find-LoomStatementBranch -Loom $Loom -Branch $Branch
@@ -352,6 +395,7 @@ function Invoke-LoomBody {
     }
 
     $context = $Loom.Context
+
     # a copy of the metadata, so it doesn't replace an outer loop's item - and an outer item isn't mixed with this one's
     $metadata = @{}
     if ($null -ne $Loom.Metadata) {
@@ -371,6 +415,11 @@ function Invoke-LoomBody {
         if ($hasIndex) {
             $metadata.Index = $Index
         }
+    }
+
+    $isLoop = ($definition.Type -ieq 'Loop')
+    if ($isLoop) {
+        $metadata.InLoop = $true
     }
 
     # the variables are the new scope itself, so they hide any outer ones
@@ -407,5 +456,83 @@ function Invoke-LoomBody {
         }
     }
 
+    # a "@break" or "@continue" goes no further than the innermost loop
+    if ($isLoop -and ($null -ne $context.LoopSignal)) {
+        $Loom.Break = ($context.LoopSignal -ieq 'Break')
+        $context.LoopSignal = $null
+    }
+
     return $builder.ToString()
+}
+
+<#
+.SYNOPSIS
+Leaves the loop around a custom control statement or action.
+
+.DESCRIPTION
+Leaves the innermost loop around the statement or action that's running, as "@break" and "break()" do. Nothing after it is
+rendered in this pass, but text that's already been output is kept. Call it in the script block of Register-LoomStatement
+or Register-LoomAction. Anything a statement returns is still output, but an action's result is ignored, along with the rest
+of its expression.
+
+Throws if it isn't inside a loop. For a statement, use AllowIn on Register-LoomStatement to check for that before the template
+outputs anything.
+
+.PARAMETER Loom
+The $Loom hashtable of the running statement or action.
+
+.EXAMPLE
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'limit' -Type Inline -AllowIn Loop -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
+    if ($Loom.Metadata.Index -ge $Loom.Arguments[0]) {
+        Exit-LoomLoop -Loom $Loom
+    }
+}
+
+'{{ @foreach int:range(10) }}{{ @acme.limit 3 }}{{ each:value }}{{ @end }}' | Invoke-Loom -Context $context
+#>
+function Exit-LoomLoop {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Loom
+    )
+
+    Set-LoomLoopSignal -Loom $Loom -Signal Break -Name 'Exit-LoomLoop'
+}
+
+<#
+.SYNOPSIS
+Moves the loop around a custom control statement or action on to its next pass.
+
+.DESCRIPTION
+Ends the current pass of the innermost loop around the statement or action that's running, as "@continue" and "continue()"
+do. Nothing after it is rendered in this pass, but text that's already been output is kept. Call it in the script block of
+Register-LoomStatement or Register-LoomAction. Anything a statement returns is still output, but an action's result is
+ignored, along with the rest of its expression.
+
+Throws if it isn't inside a loop. For a statement, use AllowIn on Register-LoomStatement to check for that before the template
+outputs anything.
+
+.PARAMETER Loom
+The $Loom hashtable of the running statement or action.
+
+.EXAMPLE
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'skipempty' -Type Inline -AllowIn Loop -ScriptBlock {
+    if ([string]::IsNullOrEmpty($Loom.Metadata.Value)) {
+        Step-LoomLoop -Loom $Loom
+    }
+}
+
+'{{ @foreach var:names }}{{ @acme.skipempty }}{{ each:value }} {{ @end }}' | Invoke-Loom -Context $context -Variables @{ names = @('Ann', '', 'Bob') }
+#>
+function Step-LoomLoop {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Loom
+    )
+
+    Set-LoomLoopSignal -Loom $Loom -Signal Continue -Name 'Step-LoomLoop'
 }
