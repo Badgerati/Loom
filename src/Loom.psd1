@@ -45,6 +45,8 @@
         'New-LoomStatementBranch',
         'New-LoomStatementEnd',
         'Invoke-LoomBody',
+        'Exit-LoomLoop',
+        'Step-LoomLoop',
         'New-LoomArgumentType',
         'Invoke-LoomArgument',
         'Get-LoomVariable',

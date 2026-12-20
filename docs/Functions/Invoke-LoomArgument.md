@@ -7,7 +7,7 @@ Evaluates an argument inside a Loom action or statement.
 
 ### Index (Default)
 ```powershell
-Invoke-LoomArgument -Loom <Hashtable> -Index <Int32> [-NewScope]
+Invoke-LoomArgument -Loom <Hashtable> -Index <Int32> [-Loop] [-NewScope]
  [<CommonParameters>]
 ```
 
@@ -35,8 +35,14 @@ An argument that isn't lazy has already been evaluated, so its value is returned
 An argument that wasn't
 supplied, and has no default, returns $null.
 
+If the template leaves a loop in the argument, such as with "break()", the action ends there, without a result.
+An action
+that is itself a loop uses Loop, so it's that loop that ends.
+
 In a statement, from Register-LoomStatement, it also evaluates the argument of a branch or of the statement's end.
 These are never evaluated before the script block runs.
+If the template leaves the loop around the statement in one, it
+returns $null, and $Loom.Break is $true.
 
 ## EXAMPLES
 
@@ -52,6 +58,25 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
 ```
 
 ### EXAMPLE 2
+```powershell
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    New-LoomArgumentType -Lazy -AllowNull
+) -ScriptBlock {
+    $Loom.Metadata = $Loom.Metadata.Clone()
+```
+
+$results = for ($i = 0; $i -lt $Loom.Value; $i++) {
+        $Loom.Metadata.Index = $i
+        $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+        if ($Loom.Break) { break }
+        if ($Loom.Continue) { continue }
+        $result
+    }
+
+    return , @($results)
+}
+
+### EXAMPLE 3
 ```powershell
 $context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'loop' -End (
     New-LoomStatementEnd -Name 'until' -ArgumentType (New-LoomArgumentType -Type ([bool]))
@@ -123,6 +148,25 @@ Parameter Sets: End
 Aliases:
 
 Required: True
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Loop
+In an action, evaluates the argument as one pass of a loop, so "break()" and "continue()" in it apply to this action.
+After
+either, $null is returned, and $Loom.Break or $Loom.Continue is $true: check both before using the result.
+Each call counts
+towards MaxIterations.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: Index
+Aliases:
+
+Required: False
 Position: Named
 Default value: False
 Accept pipeline input: False

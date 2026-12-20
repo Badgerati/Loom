@@ -299,6 +299,7 @@ function Invoke-Loom {
     # it's a file
     $Context.Scopes = [System.Collections.Generic.List[hashtable]]::new()
     $Context.Iterations = 0
+    $Context.LoopSignal = $null
     $Context.Includes = New-LoomIncludeState -Context $Context -TemplatePath $templatePath
 
     # parse the whole template, then render it - trim markers are applied while tokenising

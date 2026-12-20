@@ -19,13 +19,20 @@ Calls count as loop passes towards MaxIterations, so a statement that never stop
 Only the first
 call without Value, Index, Variables or NewScope is free, for statements that render one section, like "@if".
 
+After "@break" or "@continue", the rest of the section isn't rendered.
+Once the loop has been left, $Loom.Break is $true in
+a statement with the Loop type, and any further calls return nothing.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
-$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'repeat' -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
+$context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'repeat' -Type Loop -ArgumentType (New-LoomArgumentType -Type ([int])) -ScriptBlock {
     for ($i = 0; $i -lt $Loom.Arguments[0]; $i++) {
         Invoke-LoomBody -Loom $Loom -Index $i -NewScope
+        if ($Loom.Break) {
+            break
+        }
     }
 }
 ```

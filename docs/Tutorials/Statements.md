@@ -12,6 +12,7 @@ Control statements choose or repeat parts of a template: whole lines and section
 | `@while <condition>` | Outputs its section while the condition is `True` |
 | `@do` | Outputs its section at least once, until the condition of its `@until` is `True` |
 | `@until <condition>` | Ends the innermost `@do` |
+| `@break`, `@continue` | Leaves the innermost loop, or moves on to its next pass |
 | `@end` | Ends the innermost `@if`, `@for`, `@foreach` or `@while` |
 
 Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too. You can also add [your own](Custom-Statements.md).
@@ -153,6 +154,37 @@ $template | Invoke-Loom -Variables @{ n = 100 }
 - It ends with `@until`, not `@end`.
 - `each:index`, `each:value` and the variable scope work as in `@while`, but `@until` can also read variables created during the pass.
 
+## Break and Continue
+
+`@break` leaves the innermost loop, and `@continue` moves on to its next pass. With a condition, they only apply when it's `True`:
+
+```powershell
+$template = @'
+{{ @for user in var:users }}
+{{ @continue var:user | dict:get("hidden") }}
+- {{ var:user | dict:get("name") }}
+{{ @break var:user | dict:get("last") }}
+{{ @end }}
+'@
+
+$template | Invoke-Loom -Variables @{
+    users = @(
+        @{ name = 'Ann' }
+        @{ name = 'Bob'; hidden = $true }
+        @{ name = 'Cat'; last = $true }
+        @{ name = 'Dan' }
+    )
+}
+# - Ann
+# - Cat
+```
+
+- The condition follows the same rules as `@if`, and `null` counts as `False`.
+- They work from inside an `@if` in the loop, and text already output in the pass is kept.
+- In `@do`, `@continue` still checks the `@until` condition.
+- To leave a loop from part of an expression, use the [break and continue actions](Loops.md#break-and-continue).
+- Outside a loop, they throw. An [included template](Includes.md) can't leave a loop in the template that includes it.
+
 ## Lines and Whitespace
 
 A block that holds only statements, alone on its line apart from spaces and tabs, removes that whole line, line break included. So the statements above leave no blank lines behind, even when indented.
@@ -204,11 +236,12 @@ The whole template is checked before anything is output, so a mistake in a secti
 # The '@if' block on line 2 has no '@end'.
 ```
 
+- `{{ @break }}` outside a loop: `The '@break' statement on line 1 isn't inside a loop.`
 - `{{ @end }}` with nothing open: `The '@end' statement on line 1 has no block to end.`
 - `{{ @if "yes" }}`: `The '@if' argument on line 1 must be [bool], but got [string].`
 - `{{ @foreach var:name }}` for a string: `The '@foreach' argument on line 1 must be [array], but got [string].`
 - `{{ @do }}` closed by `@end`: `The '@do' block on line 1 must end with '@until', not '@end' (line 1).`
-- `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @if, @elseif, @else and @end.`
+- `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end.`
 - Blocks nested deeper than [-Depth](Template-Syntax.md#nesting-depth) throw, and each block is one level.
 
 ## Tips

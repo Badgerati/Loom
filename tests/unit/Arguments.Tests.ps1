@@ -145,6 +145,101 @@ Describe 'Invoke-LoomArgument' {
         Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); var:y }}' -Context $context | Should-BeString -CaseSensitive 'a'
     }
 
+    Context 'Break and continue' {
+        BeforeEach {
+            $namespace = $context | Get-LoomNamespace -Collection 'acme' -Name 'custom'
+            $lazy = New-LoomArgumentType -Lazy
+
+            # a loop of its own
+            $namespace | Register-LoomAction -Name 'times' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType $lazy -ScriptBlock {
+                $Loom.Metadata = $Loom.Metadata.Clone()
+                $results = for ($i = 0; $i -lt $Loom.Value; $i++) {
+                    $Loom.Metadata.Index = $i
+                    $result = Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope -Loop
+                    if ($Loom.Break) { break }
+                    if ($Loom.Continue) { continue }
+                    $result
+                }
+
+                return , @($results)
+            }
+        }
+
+        It 'ends the action when a lazy argument breaks' {
+            $namespace | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType $lazy -ScriptBlock {
+                $text = Invoke-LoomArgument -Loom $Loom -Index 0
+                throw "not reached: $($text.Trim())"
+            }
+
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ "x" | acme.custom:thing(break()) }}b{{ @end }}c' -Context $context | Should-BeString -CaseSensitive 'ac'
+            Invoke-Loom -Template '{{ [1, 2] | foreach("x" | acme.custom:thing(break())) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
+        }
+
+        It 'still breaks when the action catches the stop' {
+            $namespace | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType $lazy -ScriptBlock {
+                try { Invoke-LoomArgument -Loom $Loom -Index 0 } catch { 'caught' }
+            }
+
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ "x" | acme.custom:thing(break()) }}b{{ @end }}c' -Context $context | Should-BeString -CaseSensitive 'ac'
+        }
+
+        It 'applies to the action with -Loop' {
+            Invoke-Loom -Template '{{ 5 | acme.custom:times(each:index | eq(2) | break(each:index)) | join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1'
+            Invoke-Loom -Template '{{ 4 | acme.custom:times(each:index | eq(2) | continue(each:index)) | join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1,3'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ 3 | acme.custom:times(break()) | length }}b{{ @end }}' -Context $context | Should-BeString -CaseSensitive '0b0b'
+        }
+
+        It 'is only in a loop while evaluating with -Loop' {
+            $namespace | Register-LoomAction -Name 'both' -Type Filter -MinArguments 2 -MaxArguments 2 -ArgumentType $lazy -ScriptBlock {
+                $null = Invoke-LoomArgument -Loom $Loom -Index 0 -Loop
+                Invoke-LoomArgument -Loom $Loom -Index 1
+            }
+
+            { Invoke-Loom -Template '{{ 1 | acme.custom:both(2, break()) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'loom:break' action can only be used inside a loop."
+            Invoke-Loom -Template '{{ 1 | acme.custom:both(break(), 3) }}' -Context $context | Should-BeString -CaseSensitive '3'
+        }
+
+        It 'stops a loop that never checks for a break' {
+            $namespace | Register-LoomAction -Name 'forever' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType $lazy -ScriptBlock {
+                while ($true) {
+                    $null = Invoke-LoomArgument -Loom $Loom -Index 0 -Loop
+                }
+            }
+
+            { Invoke-Loom -Template '{{ 1 | acme.custom:forever(break()) }}' -Context $context -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
+        }
+
+        It 'gives a statement null, and sets Break, keeping its text' {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'thing' -ArgumentType $lazy -ScriptBlock {
+                '1'
+                $value = Invoke-LoomArgument -Loom $Loom -Index 0
+                "$($null -eq $value),$($Loom.Break)"
+                Invoke-LoomBody -Loom $Loom
+            }
+
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ @acme.thing break() }}b{{ @end }}c{{ @end }}d' -Context $context | Should-BeString -CaseSensitive 'a1True,Trued'
+        }
+
+        It 'throws for -Loop in a statement' {
+            $context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'thing' -ArgumentType $lazy -ScriptBlock {
+                Invoke-LoomArgument -Loom $Loom -Index 0 -Loop
+            }
+
+            { Invoke-Loom -Template '{{ @acme.thing 1 }}{{ @end }}' -Context $context } | Should-Throw -ExceptionMessage 'Invoke-LoomArgument -Loop can only be used in an action.*'
+        }
+
+        It 'lets an action use <Function>' -ForEach @(
+            @{ Function = 'Exit-LoomLoop'; Expected = 'ac' }
+            @{ Function = 'Step-LoomLoop'; Expected = 'aabc' }
+        ) {
+            $script = [scriptblock]::Create("if (`$Loom.Value) { $Function -Loom `$Loom }; 'ignored' | Out-Null")
+            $namespace | Register-LoomAction -Name 'leave' -Type Filter -ScriptBlock $script
+
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ each:value | eq(1) | acme.custom:leave }}b{{ @end }}c' -Context $context | Should-BeString -CaseSensitive $Expected
+            { Invoke-Loom -Template '{{ true | acme.custom:leave }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:leave' action can only be used inside a loop."
+        }
+    }
+
     It 'throws for a negative index' {
         { Invoke-LoomArgument -Loom @{ Arguments = @() } -Index -1 } | Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'
     }

@@ -328,6 +328,15 @@ function ConvertTo-LoomTemplateNode {
             $definition = $statement.Definition
             $line = $statement.Line
 
+            # some statements only make sense inside a block, or a loop at any level
+            if (($definition.AllowIn -ieq 'Block') -and ($stack.Count -eq 0)) {
+                throw "The '@$($definition.FullName)' statement on line $($line) isn't inside a block."
+            }
+
+            if (($definition.AllowIn -ieq 'Loop') -and !($stack | Where-Object { $_.Definition.Type -ieq 'Loop' })) {
+                throw "The '@$($definition.FullName)' statement on line $($line) isn't inside a loop."
+            }
+
             if (($definition.Role -ieq 'Block') -and (($stack.Count + 1) -gt $MaxDepth)) {
                 throw "The '@$($definition.FullName)' block on line $($line) is nested deeper than the maximum depth of $($MaxDepth)."
             }
@@ -352,6 +361,17 @@ function ConvertTo-LoomTemplateNode {
             }
 
             switch ($definition.Role) {
+                'Inline' {
+                    $body.Add(@{
+                            Type       = 'Statement'
+                            Definition = $definition
+                            Line       = $line
+                            Ast        = $ast
+                            Variable   = $statement.Variable
+                            Branches   = @()
+                        })
+                }
+
                 'Block' {
                     $node = @{
                         Type       = 'Statement'
@@ -420,11 +440,23 @@ function Invoke-LoomTemplateNode {
         }
 
         if ($node.Type -ieq 'Expression') {
-            $null = $Builder.Append((ConvertTo-LoomString -Value (Invoke-LoomAst -Ast $node.Ast -Context $Context -Metadata $Metadata)))
+            $value = Invoke-LoomAst -Ast $node.Ast -Context $Context -Metadata $Metadata
+
+            # "break()" or "continue()" in it ends this section, as "@break" and "@continue" do below
+            if ($null -ne $Context.LoopSignal) {
+                return
+            }
+
+            $null = $Builder.Append((ConvertTo-LoomString -Value $value))
             continue
         }
 
         # a control statement runs its script block, which renders the sections under it
         Invoke-LoomStatement -Node $node -Context $Context -Metadata $Metadata -Builder $Builder
+
+        # a "@break" or "@continue" in it ends this section too, up to the loop (src/Private/StatementDefinitions.ps1)
+        if ($null -ne $Context.LoopSignal) {
+            return
+        }
     }
 }
