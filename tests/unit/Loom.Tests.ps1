@@ -1819,7 +1819,7 @@ Describe 'Invoke-Loom' {
             @{ Name = 'a second @else'; Template = "{{ @if true }}`n{{ @else }}`n{{ @else }}`n{{ @end }}"; Message = "The '@if' block on line 1 has more than one '@else' (line 3)." }
             @{ Name = 'an @elseif after @else'; Template = "{{ @if true }}{{ @else }}`n{{ @elseif true }}{{ @end }}"; Message = "The '@elseif' statement on line 2 must come before the '@else' on line 1, in the '@if' block on line 1." }
             @{ Name = 'a block with no @end'; Template = "a`n`n{{ @while false }}"; Message = "The '@while' block on line 3 has no '@end'." }
-            @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end." }
+            @{ Name = 'an unknown statement'; Template = '{{ @loop [1] }}'; Message = "Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else, @void and @end." }
             @{ Name = 'a @for with nothing after it'; Template = '{{ @for }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for'." }
             @{ Name = 'a @for with no name'; Template = '{{ @for var:x }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for var:x'." }
             @{ Name = 'a @for with no array'; Template = '{{ @for x in }}{{ @end }}'; Message = "The '@for' statement on line 1 must be written as '@for name in value': '@for x in'." }
@@ -2033,6 +2033,37 @@ Describe 'Invoke-Loom' {
 
         It 'counts each pass towards MaxIterations' {
             { Invoke-Loom -Template '{{ int:range(20) | foreach(continue()) }}' -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
+        }
+    }
+
+    Context 'Void' {
+        It 'outputs nothing for <Expression>, and removes its line' -ForEach @(
+            @{ Expression = '"text"' }
+            @{ Expression = 'null' }
+            @{ Expression = '[1, 2]' }
+            @{ Expression = '1 | var("n")' }
+            @{ Expression = 'true | assert("no")' }
+        ) {
+            Invoke-Loom -Template "a`n  {{ @void $Expression }}`nb" | Should-BeString -CaseSensitive "a`nb"
+        }
+
+        It 'runs the expression' {
+            Invoke-Loom -Template '{{ @void 1 | var("n"); @void var:n | int:add(1) | var("n") }}{{ var:n }}' | Should-BeString -CaseSensitive '2'
+            { Invoke-Loom -Template '{{ @void throw("stop") }}' } | Should-Throw -ExceptionMessage 'stop'
+            { Invoke-Loom -Template '{{ @void var:missing }}' } | Should-Throw
+        }
+
+        It 'leaves the rest of its line alone' {
+            Invoke-Loom -Template "a {{ @void 1 }} b`nc" | Should-BeString -CaseSensitive "a  b`nc"
+        }
+
+        It 'works in a script, and in a loop' {
+            Invoke-Loom -Template '@void 5 | var("n"); var:n' -AsScript | Should-BeString -CaseSensitive '5'
+            Invoke-Loom -Template '{{ @foreach [1, 2, 3] }}{{ @void each:value | eq(2) | break }}{{ each:value }}{{ @end }}' | Should-BeString -CaseSensitive '1'
+        }
+
+        It 'needs an expression' {
+            { Invoke-Loom -Template '{{ @void }}' } | Should-Throw -ExceptionMessage "The '@void' statement on line 1 needs an argument."
         }
     }
 

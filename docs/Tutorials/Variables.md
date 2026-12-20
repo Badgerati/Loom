@@ -116,7 +116,7 @@ Environment variables are always strings; use [as:int](Namespaces/As.md) and fri
 
 ## Setting Variables
 
-`var("name")` stores the piped value for later expressions. It outputs nothing, unless you pass `true` as a second argument:
+`var("name")` stores the piped value for later expressions. It outputs nothing, unless you pass `true` as a second argument. On a line of its own, use it with [@void](Statements.md#void), so it leaves no empty line:
 
 ```powershell
 '{{ var:name | split | get(0) | var("firstName") }}Hello, {{ var:firstName }}!' |

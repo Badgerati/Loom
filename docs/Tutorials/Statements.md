@@ -13,6 +13,7 @@ Control statements choose or repeat parts of a template: whole lines and section
 | `@do` | Outputs its section at least once, until the condition of its `@until` is `True` |
 | `@until <condition>` | Ends the innermost `@do` |
 | `@break`, `@continue` | Leaves the innermost loop, or moves on to its next pass |
+| `@void <expression>` | Runs an expression, and outputs nothing |
 | `@end` | Ends the innermost `@if`, `@for`, `@foreach` or `@while` |
 
 Statements work in templates and [scripts](Scripts.md), and can be nested. Keywords ignore case, so `@IF` works too. You can also add [your own](Custom-Statements.md).
@@ -185,6 +186,23 @@ $template | Invoke-Loom -Variables @{
 - To leave a loop from part of an expression, use the [break and continue actions](Loops.md#break-and-continue).
 - Outside a loop, they throw. An [included template](Includes.md) can't leave a loop in the template that includes it.
 
+## Void
+
+`@void` runs an expression and ignores its result, whatever it is. Use it for expressions that are there for what they do, like setting a variable or checking one:
+
+```powershell
+$template = @'
+{{ @void var:port | is:int | assert("port must be a whole number") }}
+{{ @void var:users | length | var("total") }}
+Total: {{ var:total }}
+'@
+
+$template | Invoke-Loom -Variables @{ port = 80; users = @('Ann', 'Bob') }
+# Total: 2
+```
+
+An expression that outputs nothing still leaves its line break behind, but as a statement, `@void` removes [its whole line](#lines-and-whitespace).
+
 ## Lines and Whitespace
 
 A block that holds only statements, alone on its line apart from spaces and tabs, removes that whole line, line break included. So the statements above leave no blank lines behind, even when indented.
@@ -241,11 +259,11 @@ The whole template is checked before anything is output, so a mistake in a secti
 - `{{ @if "yes" }}`: `The '@if' argument on line 1 must be [bool], but got [string].`
 - `{{ @foreach var:name }}` for a string: `The '@foreach' argument on line 1 must be [array], but got [string].`
 - `{{ @do }}` closed by `@end`: `The '@do' block on line 1 must end with '@until', not '@end' (line 1).`
-- `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end.`
+- `{{ @loop ... }}`: `Unknown statement '@loop' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else, @void and @end.`
 - Blocks nested deeper than [-Depth](Template-Syntax.md#nesting-depth) throw, and each block is one level.
 
 ## Tips
 
-* 🧹 A line holding only an expression that outputs nothing, like setting a variable, still leaves its line break. Set it on a line that outputs something, pass it in with `-Variables`, or add a trim marker.
+* 🧹 To set a variable without leaving an empty line, use [@void](#void).
 * 🔁 To use an outer loop's item inside an inner loop, name it with `@for`.
 * 🧩 Combine with [includes](Includes.md) to render a partial for each item.
