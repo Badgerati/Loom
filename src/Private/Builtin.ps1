@@ -53,4 +53,5 @@ function Register-LoomStatementInbuilt {
     # the order here is the order they're listed in errors
     Register-LoomStatementLoop -Collection $Collection
     Register-LoomStatementIf -Collection $Collection
+    Register-LoomStatementVoid -Collection $Collection
 }

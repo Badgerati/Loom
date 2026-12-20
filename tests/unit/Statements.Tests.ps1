@@ -244,7 +244,7 @@ Describe 'Register-LoomStatement' {
             @{ Name = 'a branch argument of the wrong type'; Template = "{{ @acme.if false }}`n{{ @elseif 1 }}{{ @end }}"; Message = "The '@elseif' argument on line 2 must be ``[bool``], but got ``[int``]." }
             @{ Name = 'a built-in branch it does not have'; Template = '{{ @acme.none }}{{ @else }}{{ @end }}'; Message = "The '@else' statement on line 1 isn't inside an '@if' or '@acme.if' block." }
             @{ Name = 'a branch outside its block'; Template = '{{ @failed }}'; Message = "The '@failed' statement on line 1 isn't inside an '@acme.none' block." }
-            @{ Name = 'an unknown statement'; Template = '{{ @nope }}'; Message = "Unknown statement '@nope' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else and @end." }
+            @{ Name = 'an unknown statement'; Template = '{{ @nope }}'; Message = "Unknown statement '@nope' on line 1. Statements are @for, @foreach, @while, @do, @until, @break, @continue, @if, @elseif, @else, @void and @end." }
             @{ Name = 'a block with no end'; Template = "a`n{{ @acme.if true }}"; Message = "The '@acme.if' block on line 2 has no '@end'." }
             @{ Name = 'a branch the statement never has'; Template = '{{ @acme.none }}{{ @end }}'; Message = "The '@acme.none' statement has no '@oops' branch." }
         ) {
