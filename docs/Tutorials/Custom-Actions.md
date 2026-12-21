@@ -151,10 +151,10 @@ $count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomValu
     return , $results.ToArray()
 }
 
-'{{ 3 | acme.count:times(each:index | int:multiply(10)) | join(", ") }}' | Invoke-Loom -Context $context
+'{{ 3 | acme.count:times(each:index | int:multiply(10)) | array:join(", ") }}' | Invoke-Loom -Context $context
 # 0, 10, 20
 
-'{{ 9 | acme.count:times(each:index | eq(2) | break(each:index)) | join(", ") }}' | Invoke-Loom -Context $context
+'{{ 9 | acme.count:times(each:index | eq(2) | break(each:index)) | array:join(", ") }}' | Invoke-Loom -Context $context
 # 0, 1
 ```
 
@@ -234,7 +234,7 @@ $v2 | Get-LoomNamespace -Collection 'loomv2' -Name 'string' | Register-LoomActio
 
 - An action is looked for in the namespace itself, then the namespace it extends, then the same namespace in the collection its own collection extends.
 - Without `-Extends`, only the default collection's own actions are found, and built-in ones need their full name, such as `loom.string:upper`.
-- `upper` is short for `core:upper`, so to replace it, add `upper` to a namespace called `core` in your collection. The built-in `upper` always uses the built-in `string:upper`.
+- `default` is short for `core:default`, so to replace it, add `default` to a namespace called `core` in your collection.
 
 ## Returning Collections
 
@@ -245,7 +245,7 @@ $text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomValue
     return , @($Loom.Value -split '\s+')
 }
 
-'{{ "hello" | acme.text:words | length }}' | Invoke-Loom -Context $context
+'{{ "hello" | acme.text:words | array:length }}' | Invoke-Loom -Context $context
 # 1
 ```
 

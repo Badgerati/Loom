@@ -1,8 +1,8 @@
 services:
-  {{ var:service | lower }}:
+  {{ var:service | string:lower }}:
     image: "{{ var:image }}:{{ var:tag | default("latest") }}"
     restart: {{ var:restart | default("unless-stopped") }}
     ports:
-{{ var:ports | foreach(each:value | as:string | str:append(":") | str:append(each:value | as:string) | str:wrap('"') | str:prepend("      - ")) }}
+{{ var:ports | foreach(each:value | as:string | string:append(":") | string:append(each:value | as:string) | string:wrap('"') | string:prepend("      - ")) }}
     environment:
-{{ var:env | dict:keys | foreach(each:value | str:append(": ") | str:append(var:env | dict:get(each:value)) | str:prepend("      ")) }}
+{{ var:env | dict:keys | foreach(each:value | string:append(": ") | string:append(var:env | dict:get(each:value)) | string:prepend("      ")) }}

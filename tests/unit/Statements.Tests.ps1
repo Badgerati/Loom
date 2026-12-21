@@ -159,7 +159,7 @@ Describe 'Register-LoomStatement' {
         }
 
         It 'can be used to write @for' {
-            Invoke-Loom -Template '{{ @acme.for x in var:x }}{{ var:x }}{{ each:value }}{{ each:index }}{{ "new" | var("x") }}{{ @end }}{{ var:x | join("") }}' -Context $context -Variables @{ x = @('a', 'b') } | Should-BeString -CaseSensitive 'aa0bb1ab'
+            Invoke-Loom -Template '{{ @acme.for x in var:x }}{{ var:x }}{{ each:value }}{{ each:index }}{{ "new" | var("x") }}{{ @end }}{{ var:x | array:join("") }}' -Context $context -Variables @{ x = @('a', 'b') } | Should-BeString -CaseSensitive 'aa0bb1ab'
         }
 
         It 'has no name without -NamedArgument' {
@@ -514,7 +514,7 @@ Describe 'Invoke-LoomBody' {
 
     It 'sets each:value and each:index, without changing an outer loop' {
         $acme | Register-LoomStatement -Name 'one' -ScriptBlock { Invoke-LoomBody -Loom $Loom -Value @('a', 'b') -Index 7 }
-        Invoke-Loom -Template '{{ @foreach [1] }}{{ @acme.one }}{{ each:value | join("") }}{{ each:index }}{{ @end }}{{ each:value }}{{ each:index }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'ab710'
+        Invoke-Loom -Template '{{ @foreach [1] }}{{ @acme.one }}{{ each:value | array:join("") }}{{ each:index }}{{ @end }}{{ each:value }}{{ each:index }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'ab710'
     }
 
     It 'keeps the item of the loop around it when neither is supplied' {
@@ -535,7 +535,7 @@ Describe 'Invoke-LoomBody' {
 
     It 'sets variables for the section only' {
         $acme | Register-LoomStatement -Name 'one' -ScriptBlock { Invoke-LoomBody -Loom $Loom -Variables @{ a = 'in'; list = @(1) } }
-        Invoke-Loom -Template '{{ @acme.one }}{{ var:a }}{{ var:list | length }}{{ "x" | var("a") }}{{ var:a }}{{ "y" | var("b") }}{{ @end }}{{ var:a }}{{ hasvar("list") }}{{ var:b }}' -Context $context -Variables @{ a = 'out'; b = '' } | Should-BeString -CaseSensitive 'in1xoutFalsey'
+        Invoke-Loom -Template '{{ @acme.one }}{{ var:a }}{{ var:list | array:length }}{{ "x" | var("a") }}{{ var:a }}{{ "y" | var("b") }}{{ @end }}{{ var:a }}{{ hasvar("list") }}{{ var:b }}' -Context $context -Variables @{ a = 'out'; b = '' } | Should-BeString -CaseSensitive 'in1xoutFalsey'
     }
 
     It 'throws for an invalid variable name' {

@@ -1,6 +1,6 @@
 <items>
-    {{- var:items | join(",") -}}
+    {{- var:items | array:join(",") -}}
 </items>
 <count>
-    {{- var:items | length }}
+    {{- var:items | array:length }}
 </count>

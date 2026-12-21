@@ -152,7 +152,11 @@ function Register-LoomActionStringFilter {
         return , $Loom.Value.Split($Loom.Arguments[0])
     }
 
-    Add-LoomAction @Parameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
+    # null counts as empty
+    $emptyParameters = $Parameters.Clone()
+    $emptyParameters.ValueType = New-LoomValueType -Type ([string]) -AllowNull
+
+    Add-LoomAction @emptyParameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
         return [string]::IsNullOrEmpty($Loom.Value)
     }
 

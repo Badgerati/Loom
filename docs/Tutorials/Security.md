@@ -99,19 +99,6 @@ $context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name '*secret*' -
 # Access to 'var:dbSecret' is not allowed.
 ```
 
-### Generic Actions
-
-Rules apply to what templates write. Generic `core` actions, such as `upper` or `join`, pass their work to `string`, `array` or `dict` behind the scenes, and that still works when those namespaces aren't approved:
-
-```powershell
-$context = New-LoomContext | Approve-LoomNamespace -Namespace 'core' -PassThru
-
-'{{ "abc" | upper }}' | Invoke-Loom -Context $context
-# ABC
-```
-
-To block one completely, deny it in both namespaces, for example `string:upper` and `core:upper`.
-
 ## Limits
 
 These are set with parameters on [New-LoomContext](../Functions/New-LoomContext.md), or on [Invoke-Loom](../Functions/Invoke-Loom.md) for a single call:

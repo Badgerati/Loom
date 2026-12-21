@@ -1,1 +1,1 @@
-{{ template:include("partials/footer.txt") | upper }}
+{{ template:include("partials/footer.txt") | string:upper }}

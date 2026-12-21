@@ -336,13 +336,6 @@ function Invoke-LoomResolverAction {
         [hashtable[]]
         $Arguments,
 
-        # arguments that are already evaluated, used instead of Arguments - when a generic action passes its work on
-        [Parameter()]
-        [AllowEmptyCollection()]
-        [AllowNull()]
-        [object[]]
-        $ArgumentValues,
-
         [Parameter()]
         [object]
         $Value,
@@ -356,11 +349,7 @@ function Invoke-LoomResolverAction {
         $Metadata,
 
         [switch]
-        $InPipeline,
-
-        # set when a generic action passes its work to another namespace, so only what templates write is checked
-        [switch]
-        $Internal
+        $InPipeline
     )
 
     # find the action, and use the name of the namespace that holds it, rather than any alias or a namespace that
@@ -370,28 +359,19 @@ function Invoke-LoomResolverAction {
     $action = $found.Action
 
     # check access before the action is run, so a blocked action never evaluates its arguments
-    if (!$Internal) {
-        Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
-    }
+    Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
 
     # error if no action found
     if ($null -eq $action) {
-        throw "Unknown action: '$($Namespace):$($Name)'"
+        throw (Get-LoomUnknownActionMessage -Context $Context -Namespace $found.Namespace -Name $Name)
     }
 
     $actionName = "$($Namespace):$($Name)"
 
     # each supplied argument, either still to evaluate (Ast) or already evaluated (Value)
     $supplied = [System.Collections.Generic.List[hashtable]]::new()
-    if ($PSBoundParameters.ContainsKey('ArgumentValues')) {
-        foreach ($argumentValue in $ArgumentValues) {
-            $supplied.Add(@{ Evaluated = $true; Value = $argumentValue })
-        }
-    }
-    else {
-        foreach ($argument in $Arguments) {
-            $supplied.Add(@{ Evaluated = $false; Ast = $argument.Ast })
-        }
+    foreach ($argument in $Arguments) {
+        $supplied.Add(@{ Evaluated = $false; Ast = $argument.Ast })
     }
 
     # property action verification

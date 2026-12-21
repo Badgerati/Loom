@@ -24,7 +24,7 @@ The inbuilt actions are always available.
 ### EXAMPLE 1
 ```powershell
 $context = New-LoomContext -Variables @{ name = 'John' }
-'{{ var:name | upper }}' | Invoke-Loom -Context $context
+'{{ var:name | string:upper }}' | Invoke-Loom -Context $context
 ```
 
 ## PARAMETERS
@@ -84,8 +84,8 @@ Accept wildcard characters: False
 
 ### -Depth
 The maximum nesting depth of arguments in an expression.
-For example, "upper(var:name)" has a depth of 1, and
-"upper(lower(var:name))" has a depth of 2.
+For example, "string:upper(var:name)" has a depth of 1, and
+"string:upper(string:lower(var:name))" has a depth of 2.
 An expression nested deeper than this throws an error.
 The default is 10.
 

@@ -7,14 +7,14 @@ A script is a template made only of expressions, with no `{{` and `}}` needed. E
 A file ending in `.loom` runs as a script with [Invoke-Loom](../Functions/Invoke-Loom.md):
 
 ```text
-var:items | length | var("count");
+var:items | array:length | var("count");
 
 "Items: ";
 var:count;
 string:newline;
 
 "Names: ";
-var:items | join(", ");
+var:items | array:join(", ");
 ```
 
 ```powershell
@@ -30,7 +30,7 @@ To expand a `.loom` file as a normal template instead, use `-AsScript:$false`.
 Run any string, or any file, as a script with `-AsScript`:
 
 ```powershell
-'"Hello, "; var:name | upper; "!"' | Invoke-Loom -Variables @{ name = 'John' } -AsScript
+'"Hello, "; var:name | string:upper; "!"' | Invoke-Loom -Variables @{ name = 'John' } -AsScript
 # Hello, JOHN!
 ```
 

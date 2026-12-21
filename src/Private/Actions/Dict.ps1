@@ -53,8 +53,12 @@ function Register-LoomActionDictFilter {
         return $Loom.Value.Count
     }
 
-    Add-LoomAction @Parameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
-        return ($Loom.Value.Count -eq 0)
+    # null counts as empty
+    $emptyParameters = $Parameters.Clone()
+    $emptyParameters.ValueType = New-LoomValueType -Type ([System.Collections.IDictionary]) -AllowNull
+
+    Add-LoomAction @emptyParameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
+        return (($null -eq $Loom.Value) -or ($Loom.Value.Count -eq 0))
     }
 
     Add-LoomAction @Parameters @keyArgument -Name 'get' -ScriptBlock {

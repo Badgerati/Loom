@@ -47,6 +47,8 @@ Values are never converted, but different kinds of number can be compared, so `1
 | `or(...)` | The piped value or any argument is true |
 | `not` | The piped value is false |
 
+They only accept booleans, with `null` counting as false, and stop at the first value that decides the result. Compare or [convert](Namespaces/As.md) anything else first, such as `var:count | gt(0)` or `env:DEBUG | as:bool(false)`.
+
 ```powershell
 '{{ var:count | gt(5) | and(var:flag) }}' | Invoke-Loom -Variables $variables
 # True
@@ -110,19 +112,18 @@ Use [throw](#errors) as the default for your own error:
 | `default(x)` | The piped value, or `x` if it's `$null` |
 | `coalesce(a, b, ...)` | The piped value, or the first argument that isn't `$null` |
 | `isnull` | Whether the value is `$null` |
-| `isempty` | Whether the value is `$null`, or an empty string, array or dictionary |
 
 ```powershell
 '{{ var:missing | coalesce(var:alsoMissing, "third") }}' | Invoke-Loom
 # third
 ```
 
-`default` and `coalesce` also accept a variable that doesn't exist; anything else throws for one, including `isnull` and `isempty`. See [Missing Variables](Variables.md#missing-variables).
+`default` and `coalesce` also accept a variable that doesn't exist; anything else throws for one, including `isnull`. See [Missing Variables](Variables.md#missing-variables).
 
-They only replace `$null`, not empty strings. For those, use `isempty`:
+They only replace `$null`, not empty strings. For those, use `string:isempty`, which is also `True` for `$null`:
 
 ```powershell
-'{{ var:empty | isempty | ternary("fallback", var:empty) }}' | Invoke-Loom -Variables $variables
+'{{ var:empty | string:isempty | ternary("fallback", var:empty) }}' | Invoke-Loom -Variables $variables
 # fallback
 ```
 

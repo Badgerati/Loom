@@ -27,7 +27,7 @@ Dividing by zero throws an error.
 Like [int:range](Int.md#range), including its size limit, but the whole numbers are returned as doubles:
 
 ```powershell
-'{{ double:range(2) | foreach(each:value | double:add(0.5)) | join(",") }}' | Invoke-Loom
+'{{ double:range(2) | foreach(each:value | double:add(0.5)) | array:join(",") }}' | Invoke-Loom
 # 1.5,2.5
 ```
 

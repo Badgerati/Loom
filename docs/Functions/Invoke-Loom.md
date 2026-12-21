@@ -27,7 +27,7 @@ Invoke-Loom -Path <String> [-Variables <Hashtable>] [-OutFile <String>] [-Contex
 Expands a template string or file.
 Text outside "{{" and "}}" is returned unchanged.
 Each expression inside "{{ }}"
-is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
+is parsed into a pipeline of actions (for example "var:name | string:upper"), evaluated against a context, and its result
 is converted to a string in the output.
 A block can hold several expressions separated by ";", and their results
 are joined with nothing between them.
@@ -49,7 +49,7 @@ one "{{ }}" block.
 
 ### EXAMPLE 2
 ```powershell
-'{{ var:tags | join(", ") | upper }}' | loom -Variables @{ tags = @('a', 'b', 'c') }
+'{{ var:tags | array:join(", ") | string:upper }}' | loom -Variables @{ tags = @('a', 'b', 'c') }
 ```
 
 ### EXAMPLE 3
@@ -59,7 +59,7 @@ Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './ou
 
 ### EXAMPLE 4
 ```powershell
-'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
+'{{ var:items | array:length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
 ```
 
 ### EXAMPLE 5
@@ -213,8 +213,8 @@ Accept wildcard characters: False
 
 ### -Depth
 The maximum nesting depth of arguments in an expression.
-For example, "upper(var:name)" has a depth of 1, and
-"upper(lower(var:name))" has a depth of 2.
+For example, "string:upper(var:name)" has a depth of 1, and
+"string:upper(string:lower(var:name))" has a depth of 2.
 An expression nested deeper than this throws an error.
 The default is
 10.

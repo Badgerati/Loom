@@ -127,7 +127,7 @@ Describe 'Register-LoomNamespace' {
     It 'can use the same names as built-in namespaces and aliases, without changing them' {
         $collection | Register-LoomNamespace -Name 'string' -Alias 'str'
         $context | Get-LoomNamespace -Collection 'acme' -Name 'string' | Register-LoomAction -Name 'upper' -Type Filter -ScriptBlock { 'acme' }
-        Invoke-Loom -Template '{{ "a" | acme.str:upper }}{{ "a" | str:upper }}{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'acmeAA'
+        Invoke-Loom -Template '{{ "a" | acme.str:upper }}{{ "a" | str:upper }}{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'acmeAA'
     }
 
     It 'keeps the same name in two collections apart' {
@@ -251,11 +251,11 @@ Describe 'Collections in templates' {
     }
 
     It 'can name the built-in collection' {
-        Invoke-Loom -Template '{{ "a" | loom.string:upper }}{{ "b" | LOOM.str:upper }}{{ loom.core:upper("c") }}{{ loom.var:x | loom.core:default("D") }}' | Should-BeString -CaseSensitive 'ABCD'
+        Invoke-Loom -Template '{{ "a" | loom.string:upper }}{{ "b" | LOOM.str:upper }}{{ loom.core:default(null, "C") }}{{ loom.var:x | loom.core:default("D") }}' | Should-BeString -CaseSensitive 'ABCD'
     }
 
     It 'can be used in arguments, arrays and dictionaries' {
-        Invoke-Loom -Template '{{ upper(acme.date:now) }}{{ [acme.date:now] | join("") }}{{ <k: acme.date:now> }}' -Context $context | Should-BeString -CaseSensitive 'NOWnow{"k":"now"}'
+        Invoke-Loom -Template '{{ string:upper(acme.date:now) }}{{ [acme.date:now] | array:join("") }}{{ <k: acme.date:now> }}' -Context $context | Should-BeString -CaseSensitive 'NOWnow{"k":"now"}'
     }
 
     It 'throws for <Template>' -ForEach @(
@@ -462,7 +462,7 @@ Describe 'Register-LoomAction' {
             $namespace | Register-LoomAction -Name 'greet' -Type Filter -MinArguments 1 -MaxArguments 1 -ScriptBlock {
                 "$($Loom.Arguments[0]), $($Loom.Value)!"
             }
-            Invoke-Loom -Template '{{ var:name | acme.custom:greet(var:greeting | upper) }}' -Context $context -Variables @{ name = 'John'; greeting = 'hi' } | Should-BeString -CaseSensitive 'HI, John!'
+            Invoke-Loom -Template '{{ var:name | acme.custom:greet(var:greeting | string:upper) }}' -Context $context -Variables @{ name = 'John'; greeting = 'hi' } | Should-BeString -CaseSensitive 'HI, John!'
         }
 
         It 'passes a piped value to a Function action as its first argument' {
@@ -560,7 +560,7 @@ Describe 'Register-LoomAction' {
                 Invoke-LoomArgument -Loom $Loom -Index 0
             }
 
-            Invoke-Loom -Template '{{ "x" | acme.custom:twice(each:value | upper) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'True,A,B'
+            Invoke-Loom -Template '{{ "x" | acme.custom:twice(each:value | string:upper) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive 'True,A,B'
         }
 
         It 'does not evaluate a lazy argument that is not used' {
@@ -576,7 +576,7 @@ Describe 'Register-LoomAction' {
                 return , (Invoke-LoomArgument -Loom $Loom -Index 0)
             }
 
-            Invoke-Loom -Template '{{ [1, 2] | acme.custom:echo | length }}' -Context $context | Should-BeString -CaseSensitive '2'
+            Invoke-Loom -Template '{{ [1, 2] | acme.custom:echo | array:length }}' -Context $context | Should-BeString -CaseSensitive '2'
         }
 
         It 'throws when a Filter action is piped a value that is not its ValueType' {
@@ -655,7 +655,7 @@ Describe 'Register-LoomAction' {
 
             { Invoke-Loom -Template '{{ acme.custom:one }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:one' action output must be ``[array``], but got ``[int``]. $($hint)"
             { Invoke-Loom -Template '{{ acme.custom:none }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:none' action output can't be null. $($hint)"
-            Invoke-Loom -Template '{{ acme.custom:kept | length }}{{ acme.custom:empty | length }}' -Context $context | Should-BeString -CaseSensitive '10'
+            Invoke-Loom -Template '{{ acme.custom:kept | array:length }}{{ acme.custom:empty | array:length }}' -Context $context | Should-BeString -CaseSensitive '10'
         }
 
         It 'catches other output from the script block' {
@@ -673,8 +673,8 @@ Describe 'Register-LoomAction' {
             $namespace | Register-LoomAction -Name 'leave' -Type Function -OutputType $strict -ScriptBlock { Exit-LoomLoop -Loom $Loom }
             $namespace | Register-LoomAction -Name 'lazy' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -OutputType $strict -ScriptBlock { Invoke-LoomArgument -Loom $Loom -Index 0 }
 
-            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:leave) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
-            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:lazy(break())) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:leave) | array:length }}' -Context $context | Should-BeString -CaseSensitive '0'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:lazy(break())) | array:length }}' -Context $context | Should-BeString -CaseSensitive '0'
             Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ acme.custom:leave }}b{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'a'
         }
 
@@ -728,14 +728,10 @@ Describe 'Extending' {
             Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ each:value }}{{ @end }}{{ var:name }}{{ var:missing | default("x") }}{{ coalesce(var:a, v:b, "y") }}{{ hasvar("name") }}' -Context $context | Should-BeString -CaseSensitive '12johnxyTrue'
         }
 
-        It "keeps the built-in actions' own routing" {
-            Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
-        }
-
         It 'can replace a core action' {
             $context | Get-LoomCollection -Name 'v2' | Register-LoomNamespace -Name 'core'
-            Add-TestAction -Context $context -Collection 'v2' -Namespace 'core' -Name 'upper', 'default'
-            Invoke-Loom -Template '{{ "a" | upper }},{{ "B" | lower }}' -Context $context | Should-BeString -CaseSensitive 'v2.core:upper,b'
+            Add-TestAction -Context $context -Collection 'v2' -Namespace 'core' -Name 'isnull', 'default'
+            Invoke-Loom -Template '{{ "a" | isnull }},{{ "B" | coalesce("c") }}' -Context $context | Should-BeString -CaseSensitive 'v2.core:isnull,B'
             { Invoke-Loom -Template '{{ var:missing | default }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
         }
 
@@ -902,19 +898,19 @@ Describe 'DefaultCollection' {
 
     It "doesn't fall back to the built-in actions, but suggests them" {
         { Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.string'. Did you mean 'loom.string'?"
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.core'. Did you mean 'loom.core'?"
+        { Invoke-Loom -Template '{{ "a" | isnull }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.core'. Did you mean 'loom.core'?"
     }
 
     It 'applies to the context, unless overridden for one call' {
         $context.Defaults.Collection = 'acme'
         Invoke-Loom -Template '{{ date:now }}' -Context $context | Should-BeString -CaseSensitive 'now'
-        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context -DefaultCollection 'loom' | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context -DefaultCollection 'loom' | Should-BeString -CaseSensitive 'A'
         $context.Defaults.Collection | Should-BeString -CaseSensitive 'acme'
     }
 
     It 'is loom for a context without the setting' {
         $context.Defaults.Remove('Collection')
-        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
     }
 
     It 'throws for an unknown collection' {

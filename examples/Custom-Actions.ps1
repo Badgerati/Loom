@@ -73,9 +73,9 @@ $config | Register-LoomAction -Type Property -ScriptBlock {
 $template = @'
 Reversed: {{ var:name | acme.txt:reverse }}
 Padded:   [{{ var:name | acme.text:pad(10) }}]
-Lorem:    {{ acme.text:lorem }} / {{ acme.text:lorem(2) }} / {{ 5 | acme.text:lorem | upper }}
+Lorem:    {{ acme.text:lorem }} / {{ acme.text:lorem(2) }} / {{ 5 | acme.text:lorem | string:upper }}
 Or else:  {{ var:title | acme.text:orelse("(no title)") }}
-Words:    {{ var:quote | acme.text:words | length }} in "{{ var:quote }}"
+Words:    {{ var:quote | acme.text:words | array:length }} in "{{ var:quote }}"
 Config:   {{ acme.config:region }} ({{ acme.config:tier }})
 '@
 

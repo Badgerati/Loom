@@ -18,7 +18,7 @@ Anything between `{{` and `}}` is an expression. Loom replaces it with its resul
 Separate expressions in one block with `;`. Their results are joined with nothing between them, and expressions that return nothing, like setting a [variable](Variables.md), add nothing:
 
 ```powershell
-'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @('a', 'b', 'c') }
+'{{ var:items | array:length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @('a', 'b', 'c') }
 # Items: 3
 ```
 
@@ -50,7 +50,7 @@ Add a `-` inside the braces to trim the template's whitespace around an expressi
 ```powershell
 $template = @'
 <tags>
-    {{- var:tags | join(",") -}}
+    {{- var:tags | array:join(",") -}}
 </tags>
 '@
 
@@ -76,7 +76,7 @@ By default, everything is trimmed, including any number of line breaks. Choose h
 $template = @'
 Items:
 
-    {{- var:items | join(", ") }}
+    {{- var:items | array:join(", ") }}
 '@
 
 $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode All
@@ -141,7 +141,7 @@ There are no escape sequences, so `"a\nb"` is `a\nb`, not a line break; use [str
 Each item in an array is an expression of its own, so it can be a literal, a variable, or a whole pipeline:
 
 ```powershell
-'{{ [1, 2, var:count] | join(", ") }}' | Invoke-Loom -Variables @{ count = 3 }
+'{{ [1, 2, var:count] | array:join(", ") }}' | Invoke-Loom -Variables @{ count = 3 }
 # 1, 2, 3
 ```
 
@@ -159,7 +159,7 @@ Each item in an array is an expression of its own, so it can be a literal, a var
 Each entry is `key: value`, and each value is an expression of its own, like an array item. Dictionaries are output as compact JSON:
 
 ```powershell
-'{{ <name: var:name | upper, tags: ["web", "api"]> }}' | Invoke-Loom -Variables @{ name = 'john' }
+'{{ <name: var:name | string:upper, tags: ["web", "api"]> }}' | Invoke-Loom -Variables @{ name = 'john' }
 # {"name":"JOHN","tags":["web","api"]}
 ```
 
@@ -180,7 +180,7 @@ Use the [dict](Namespaces/Dict.md) actions to read them.
 `|` passes a value from one step to the next:
 
 ```powershell
-'{{ var:name | trim | lower }}' | Invoke-Loom -Variables @{ name = '  JOHN  ' }
+'{{ var:name | string:trim | string:lower }}' | Invoke-Loom -Variables @{ name = '  JOHN  ' }
 # john
 ```
 
@@ -191,11 +191,11 @@ A `|` inside quotes or brackets doesn't count, so `{{ "a | b" }}` outputs `a | b
 Every other step is an **action**, written as `namespace:name`, with optional arguments in brackets. Each argument can be a pipeline of its own:
 
 ```powershell
-'{{ var:greeting | str:append(var:name | upper) }}' | Invoke-Loom -Variables @{ greeting = 'Hi '; name = 'john' }
+'{{ var:greeting | string:append(var:name | string:upper) }}' | Invoke-Loom -Variables @{ greeting = 'Hi '; name = 'john' }
 # Hi JOHN
 ```
 
-Without a namespace, an action comes from `core`, the default, so `upper` is `core:upper`. Change the default with `-DefaultNamespace` on [Invoke-Loom](../Functions/Invoke-Loom.md).
+Without a namespace, an action comes from `core`, the default, so `default` is `core:default`. Change the default with `-DefaultNamespace` on [Invoke-Loom](../Functions/Invoke-Loom.md).
 
 There are three kinds of action:
 
@@ -203,13 +203,13 @@ There are three kinds of action:
 |---|---|---|---|
 | **Property** | Only at the start, with no arguments | Reads a value | `var:name` |
 | **Function** | Anywhere | A piped value becomes the first argument | `5 | string:random` = `string:random(5)` |
-| **Filter** | Anywhere | Works on the piped value; if nothing's piped, the first argument is the value | `var:name | upper` = `upper(var:name)` |
+| **Filter** | Anywhere | Works on the piped value; if nothing's piped, the first argument is the value | `var:name | string:upper` = `string:upper(var:name)` |
 
 ## Namespaces
 
 | Namespace | Alias | For |
 |---|---|---|
-| `core` | `c` | [Logic](Logic.md), [loops](Loops.md), and general actions |
+| `core` | `c` | [Logic](Logic.md), [comparisons](Logic.md#comparisons), [loops](Loops.md) and setting [variables](Variables.md) |
 | `var` | `v` | [Variables](Variables.md) |
 | `env` | | [Environment variables](Variables.md#environment-variables) |
 | `each` | | The current item in a [loop](Loops.md) |
@@ -223,7 +223,7 @@ There are three kinds of action:
 | `as` | | [Converting types](Namespaces/As.md) |
 | `is` | | [Checking types](Namespaces/Is.md) |
 
-The general actions `upper`, `lower`, `trim`, `length`, `split`, `join`, `contains`, `ccontains`, `matches`, `get` and `isempty` pick the right namespace for the value's type. So `upper` works on a string or an array of strings.
+Actions for a type are in its namespace, so there's a `string:length`, an `array:length` and a `dict:length`. Only `core` actions can be written without a namespace.
 
 ### Collections
 
@@ -231,10 +231,10 @@ Namespaces belong to a collection. The ones above are all in `loom`, so `string:
 
 ## Nesting Depth
 
-Arguments can hold expressions of their own, up to a depth of 10 by default. `upper(var:name)` has a depth of 1, and `upper(lower(var:name))` a depth of 2. Pipeline stages don't add depth. Anything nested deeper throws an error:
+Arguments can hold expressions of their own, up to a depth of 10 by default. `string:upper(var:name)` has a depth of 1, and `string:upper(string:lower(var:name))` a depth of 2. Pipeline stages don't add depth. Anything nested deeper throws an error:
 
 ```powershell
-'{{ upper(lower("a")) }}' | Invoke-Loom -Depth 1
+'{{ string:upper(string:lower("a")) }}' | Invoke-Loom -Depth 1
 # The expression exceeds the maximum nesting depth of 1.
 ```
 
@@ -258,11 +258,12 @@ Loom throws a clear error when an expression can't be evaluated:
 - `{{ nope:thing }}`: `Unknown namespace: 'nope'`
 - `{{ text:reverse }}`: `Unknown namespace: 'text'. Did you mean 'acme.text'?`
 - `{{ string:nope }}`: `Unknown action: 'string:nope'`
+- `{{ var:name | upper }}`: `Unknown action: 'core:upper'. Did you mean 'array:upper' or 'string:upper'?`
 - `{{ var:nope }}`: `Variable 'nope' doesn't exist. Use 'default' for a fallback, or 'hasvar' to check for it.`
 - `{{ each:value }}`: `'each:value' can only be used inside a loop.`
 - `{{ "a" | var:b }}`: `Cannot use property action 'var:b' in a pipeline.`
 - `{{ "a" | int:add(1) }}`: the value isn't an `[int]`
-- `{{ "a" || upper }}`: `The expression has an empty pipeline stage: '"a" || upper'`
+- `{{ "a" || string:upper }}`: `The expression has an empty pipeline stage: '"a" || string:upper'`
 - `{{ var:user.name }}`: `Unrecognised expression: 'var:user.name'. Strings must be in quotes, ...`
 - `{{ don't }}`: `The expression has an unclosed string: 'don't'`
 - `{{ "say \"hi\"" }}`: `Backslashes don't escape quotes in strings; double the quote instead, ...`

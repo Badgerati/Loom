@@ -4,7 +4,7 @@ Expands a Loom template.
 
 .DESCRIPTION
 Expands a template string or file. Text outside "{{" and "}}" is returned unchanged. Each expression inside "{{ }}"
-is parsed into a pipeline of actions (for example "var:name | upper"), evaluated against a context, and its result
+is parsed into a pipeline of actions (for example "var:name | string:upper"), evaluated against a context, and its result
 is converted to a string in the output. A block can hold several expressions separated by ";", and their results
 are joined with nothing between them.
 
@@ -46,8 +46,8 @@ context's default namespace is used unless this parameter is supplied, in which 
 the context itself is not changed.
 
 .PARAMETER Depth
-The maximum nesting depth of arguments in an expression. For example, "upper(var:name)" has a depth of 1, and
-"upper(lower(var:name))" has a depth of 2. An expression nested deeper than this throws an error. The default is
+The maximum nesting depth of arguments in an expression. For example, "string:upper(var:name)" has a depth of 1, and
+"string:upper(string:lower(var:name))" has a depth of 2. An expression nested deeper than this throws an error. The default is
 10. When a Context is supplied, the context's depth is used unless this parameter is supplied, in which case it
 applies to this call only; the context itself is not changed.
 
@@ -105,13 +105,13 @@ automatically for a path ending in ".loom"; use -AsScript:$false to expand such 
 'Hello, {{ var:name | default("stranger") }}!' | Invoke-Loom
 
 .EXAMPLE
-'{{ var:tags | join(", ") | upper }}' | loom -Variables @{ tags = @('a', 'b', 'c') }
+'{{ var:tags | array:join(", ") | string:upper }}' | loom -Variables @{ tags = @('a', 'b', 'c') }
 
 .EXAMPLE
 Invoke-Loom -Path './template.json' -Variables @{ name = 'John' } -OutFile './output.json'
 
 .EXAMPLE
-'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
+'{{ var:items | array:length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables @{ items = @(1, 2, 3) }
 
 .EXAMPLE
 Invoke-Loom -Path './report.loom' -Variables @{ name = 'John' }
@@ -340,8 +340,8 @@ collection, "string:upper" means its "string" namespace, and "upper" means its D
 The namespace to use for actions called without one. The default is "core".
 
 .PARAMETER Depth
-The maximum nesting depth of arguments in an expression. For example, "upper(var:name)" has a depth of 1, and
-"upper(lower(var:name))" has a depth of 2. An expression nested deeper than this throws an error. The default is 10.
+The maximum nesting depth of arguments in an expression. For example, "string:upper(var:name)" has a depth of 1, and
+"string:upper(string:lower(var:name))" has a depth of 2. An expression nested deeper than this throws an error. The default is 10.
 
 .PARAMETER RegexTimeout
 The maximum time, in milliseconds, that regex actions such as "matches" can spend matching before they throw an
@@ -377,7 +377,7 @@ and its sub-folders; a template supplied as a string can only include from these
 
 .EXAMPLE
 $context = New-LoomContext -Variables @{ name = 'John' }
-'{{ var:name | upper }}' | Invoke-Loom -Context $context
+'{{ var:name | string:upper }}' | Invoke-Loom -Context $context
 #>
 function New-LoomContext {
     [CmdletBinding()]
