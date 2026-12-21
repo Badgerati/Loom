@@ -26,8 +26,8 @@ Describe 'ConvertTo-LoomString' {
     It 'converts a <Name> to a string' -ForEach @(
         @{ Name = 'integer'; Value = 42; Expected = '42' }
         @{ Name = 'negative integer'; Value = -7; Expected = '-7' }
-        @{ Name = 'true'; Value = $true; Expected = 'True' }
-        @{ Name = 'false'; Value = $false; Expected = 'False' }
+        @{ Name = 'true'; Value = $true; Expected = 'true' }
+        @{ Name = 'false'; Value = $false; Expected = 'false' }
     ) {
         $result = ConvertTo-LoomString -Value $Value
         $result | Should-HaveType ([string])
@@ -78,6 +78,15 @@ Describe 'ConvertTo-LoomString' {
     It 'puts each dictionary in an array on its own line' {
         $expected = @('{"a":1}', '{"b":2}', 'x') -join [System.Environment]::NewLine
         ConvertTo-LoomString -Value @([ordered]@{ a = 1 }, [ordered]@{ b = 2 }, 'x') | Should-BeString -CaseSensitive $expected
+    }
+
+    It 'keeps the order of an array with items of several types' {
+        $expected = @('1.5', 'a', 'true', '2', '', '{"a":1}', '5000000000') -join [System.Environment]::NewLine
+        ConvertTo-LoomString -Value @(1.5, 'a', $true, 2, $null, @(), @{ a = 1 }, 5000000000) | Should-BeString -CaseSensitive $expected
+    }
+
+    It 'removes trailing blank lines from an array' {
+        ConvertTo-LoomString -Value @('', 'a ', '', ' ') | Should-BeString -CaseSensitive "$([System.Environment]::NewLine)a"
     }
 
     It 'throws for a dictionary that contains itself' {

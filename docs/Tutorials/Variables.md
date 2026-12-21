@@ -61,7 +61,7 @@ Reading a variable that doesn't exist throws, so a typo can't go unnoticed. Use 
 # Hi John!
 ```
 
-- A variable set to `$null` exists: `hasvar` is `True`, and reading it gives `null`.
+- A variable set to `$null` exists: `hasvar` is `true`, and reading it gives `null`.
 - Only what runs can throw, so a missing variable in an `@if` branch that isn't taken is fine.
 - A variable blocked by the [access rules](Security.md#variables) always throws, even with `default` or `hasvar`.
 
@@ -133,7 +133,7 @@ Each item of a loop, such as `foreach` or `where`, gets its own scope. A variabl
 ```powershell
 '{{ var:tags | foreach(each:value | string:upper | var("tag", true)) | array:join(", ") }} [{{ hasvar("tag") }}]' |
     Invoke-Loom -Variables @{ tags = @('web', 'api') }
-# WEB, API [False]
+# WEB, API [false]
 ```
 
 A variable that already exists outside the loop is updated instead, so totals and counters work:

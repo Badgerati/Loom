@@ -31,16 +31,17 @@ Dictionaries are output as compact JSON. Use `[ordered]@{}` to keep the keys' or
 | Action | Description | Example | Result |
 |---|---|---|---|
 | `get(key)` | Value for a key, or `$null` | `var:user | dict:get("email")` | `john@example.com` |
-| `contains(key)` | Whether the key exists | `var:user | dict:contains("age")` | `True` |
-| `ccontains(key)` | The same, but case must match | `var:user | dict:ccontains("AGE")` | `False` |
+| `get(key, default)` | The same, with a default for a missing key, or a `null` value | `var:user | dict:get("phone", "n/a")` | `n/a` |
+| `contains(key)` | Whether the key exists | `var:user | dict:contains("age")` | `true` |
+| `ccontains(key)` | The same, but case must match | `var:user | dict:ccontains("AGE")` | `false` |
 | `length` | Number of entries | `var:user | dict:length` | `3` |
-| `isempty` | Whether it's empty, or `null` | `var:user | dict:isempty` | `False` |
+| `isempty` | Whether it's empty, or `null` | `var:user | dict:isempty` | `false` |
 | `keys` | All keys, as an array | `var:user | dict:keys | array:length` | `3` |
 | `values` | All values, as an array | `var:user | dict:values | array:length` | `3` |
 
-Pair `get` with `default` for optional keys:
+The default is only evaluated when it's needed, so it can also [throw](../Logic.md#errors):
 
 ```powershell
-'{{ var:user | dict:get("phone") | default("n/a") }}' | Invoke-Loom -Variables $variables
-# n/a
+'{{ var:user | dict:get("phone", throw("The user needs a phone number")) }}' | Invoke-Loom -Variables $variables
+# The user needs a phone number
 ```

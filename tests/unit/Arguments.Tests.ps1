@@ -159,7 +159,7 @@ Describe 'Invoke-LoomArgument' {
             $null -eq (Invoke-LoomArgument -Loom $Loom -Index 0)
         }
 
-        Invoke-Loom -Template '{{ "x" | acme.custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing }}' -Context $context | Should-BeString -CaseSensitive 'true'
     }
 
     It 'keeps a single-item collection' {
@@ -167,7 +167,7 @@ Describe 'Invoke-LoomArgument' {
             return , (Invoke-LoomArgument -Loom $Loom -Index 0)
         }
 
-        Invoke-Loom -Template '{{ "x" | acme.custom:thing(["a"]) | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing(["a"]) | is:array }}' -Context $context | Should-BeString -CaseSensitive 'true'
     }
 
     It 'evaluates in a new scope with -NewScope' {
@@ -175,7 +175,7 @@ Describe 'Invoke-LoomArgument' {
             Invoke-LoomArgument -Loom $Loom -Index 0 -NewScope
         }
 
-        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); hasvar("y") }}' -Context $context | Should-BeString -CaseSensitive 'False'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); hasvar("y") }}' -Context $context | Should-BeString -CaseSensitive 'false'
         Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | var("y")); var:y }}' -Context $context -Variables @{ y = 'old' } | Should-BeString -CaseSensitive 'a'
     }
 

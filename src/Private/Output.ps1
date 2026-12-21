@@ -1,7 +1,7 @@
 # Writing values as text. ConvertTo-LoomString writes dictionaries as compact JSON with ConvertTo-LoomJson, not
-# ConvertTo-Json, which differs in 5.1; an array holding a dictionary is one item per line. Compare characters by code
-# ([int]$char), not with string switch cases: PowerShell 7 compares strings by culture, where control characters are
-# all equal.
+# ConvertTo-Json, which differs in 5.1; an array holding a dictionary is one item per line. Escape strings with
+# .Replace(string, string), which is exact, and never with string comparisons or switch cases: PowerShell 7 does those by
+# culture, where control characters are all equal.
 
 function ConvertTo-LoomJson {
     param(
@@ -94,32 +94,48 @@ function ConvertTo-LoomJsonString {
         $Value
     )
 
-    # quote the string, escaping quotes, backslashes and control characters
-    $builder = [System.Text.StringBuilder]::new($Value.Length + 2)
-    $null = $builder.Append('"')
+    # quote the string, escaping backslashes first, then quotes - with .Replace(), as going through each character is slow
+    $text = $Value.Replace('\', '\\').Replace('"', '\"')
 
-    # compare character codes, not strings - PowerShell 7 compares strings by culture, where control characters are
-    # ignored, so they would all match each other
-    foreach ($char in $Value.ToCharArray()) {
-        switch ([int]$char) {
-            0x22 { $null = $builder.Append('\"') }
-            0x5C { $null = $builder.Append('\\') }
-            0x0A { $null = $builder.Append('\n') }
-            0x0D { $null = $builder.Append('\r') }
-            0x09 { $null = $builder.Append('\t') }
-            0x08 { $null = $builder.Append('\b') }
-            0x0C { $null = $builder.Append('\f') }
-            default {
-                if ([int]$char -lt 0x20) {
-                    $null = $builder.Append(('\u{0:x4}' -f [int]$char))
-                }
-                else {
-                    $null = $builder.Append($char)
-                }
+    # control characters are rare, so only look for each one when there are any
+    if ($text -match '[\x00-\x1F]') {
+        $text = $text.Replace("`n", '\n').Replace("`r", '\r').Replace("`t", '\t').Replace("`b", '\b').Replace("`f", '\f')
+
+        for ($code = 0; $code -lt 0x20; $code++) {
+            if ($text.IndexOf([char]$code) -ge 0) {
+                $text = $text.Replace([string][char]$code, ('\u{0:x4}' -f $code))
             }
         }
     }
 
-    $null = $builder.Append('"')
-    return $builder.ToString()
+    return "`"$($text)`""
+}
+
+function Write-LoomFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Path,
+
+        [Parameter()]
+        [string]
+        $Value
+    )
+
+    # replaces any existing file, even if it's read-only. not Out-File, which adds a byte order mark in Windows
+    # PowerShell 5.1, but not in 7
+    $file = [System.IO.FileInfo]::new($Path)
+    $readOnly = $file.Exists -and $file.IsReadOnly
+    if ($readOnly) {
+        $file.IsReadOnly = $false
+    }
+
+    try {
+        [System.IO.File]::WriteAllText($Path, $Value, [System.Text.UTF8Encoding]::new($false))
+    }
+    finally {
+        if ($readOnly) {
+            $file.IsReadOnly = $true
+        }
+    }
 }

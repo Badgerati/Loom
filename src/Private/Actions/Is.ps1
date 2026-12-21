@@ -36,6 +36,10 @@ function Register-LoomActionIsFilter {
         return $Loom.Value -is [int]
     }
 
+    Add-LoomAction @Parameters -Name 'long' -OutputType $boolOutput -ScriptBlock {
+        return $Loom.Value -is [long]
+    }
+
     Add-LoomAction @Parameters -Name 'double' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [double]
     }

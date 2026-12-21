@@ -49,23 +49,8 @@ function Register-LoomActionIntFunction {
         return [int](Get-Random -Minimum ([long]$min) -Maximum ([long]$max + 1))
     }
 
-    Add-LoomAction @Parameters -Name 'range' -OutputType $arrayOutput -MinArguments 1 -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
-        # if 2 args, we have a start and end supplied, and if 1 arg, we only have an end supplied
-        $start = 1
-        $end = $Loom.Arguments[0]
-
-        if ($Loom.Arguments.Count -eq 2) {
-            $start = $Loom.Arguments[0]
-            $end = $Loom.Arguments[1]
-        }
-
-        if ($start -gt $end) {
-            throw "The 'int:range' action start value must be less than or equal to the end value."
-        }
-
-        Assert-LoomSizeLimit -Size ([double]$end - $start + 1) -Context $Loom.Context -Kind Range -ActionName 'int:range'
-
-        return , @($start..$end)
+    Add-LoomAction @Parameters -Name 'range' -OutputType $arrayOutput -MinArguments 1 -MaxArguments 3 -ArgumentType $intArgument -ScriptBlock {
+        return , (Get-LoomRange -Arguments $Loom.Arguments -Type ([int]) -Context $Loom.Context -ActionName $Loom.Action)
     }
 }
 
@@ -108,8 +93,9 @@ function Register-LoomActionIntFilter {
             throw "The 'int:divide' action argument cannot be zero."
         }
 
-        # rounded, with halves to even
-        return ConvertTo-LoomInt -Value ($Loom.Value / $Loom.Arguments[0]) -ActionName $Loom.Action
+        # the remainder is dropped, to agree with "mod" - as a [long], as the smallest [int] divided by -1 overflows
+        $value = [long]$Loom.Value
+        return ConvertTo-LoomInt -Value (($value - ($value % $Loom.Arguments[0])) / $Loom.Arguments[0]) -ActionName $Loom.Action
     }
 
     Add-LoomAction @Parameters @intArgument -Name 'mod' -OutputType $intOutput -ScriptBlock {
@@ -117,6 +103,6 @@ function Register-LoomActionIntFilter {
             throw "The 'int:mod' action argument cannot be zero."
         }
 
-        return $Loom.Value % $Loom.Arguments[0]
+        return [int]([long]$Loom.Value % $Loom.Arguments[0])
     }
 }

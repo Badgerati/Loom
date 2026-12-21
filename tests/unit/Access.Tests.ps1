@@ -314,7 +314,7 @@ Describe 'Deny-LoomAction' {
             Approve-LoomAction -Namespace 'int' -Name 'random' -PassThru |
             Deny-LoomAction -Namespace 'string' -Name 'random' -PassThru
 
-        Invoke-Loom -Template '{{ int:random(10) | is:int }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        Invoke-Loom -Template '{{ int:random(10) | is:int }}' -Context $context | Should-BeString -CaseSensitive 'true'
         { Invoke-Loom -Template '{{ string:random(3) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'string:random' is not allowed."
     }
 
@@ -395,7 +395,7 @@ Describe 'Access rules' {
     It 'applies to Invoke-LoomAst' {
         $context = New-LoomContext | Deny-LoomNamespace -Namespace 'env' -PassThru
         $ast = @(@{ Type = 'Resolver'; Namespace = 'env'; Name = 'LOOM_ACCESS_TEST'; Arguments = @() })
-        { Invoke-LoomAst -Ast $ast -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:LOOM_ACCESS_TEST' is not allowed."
+        { & (Get-Module -Name Loom) { Invoke-LoomAst @args } -Ast $ast -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:LOOM_ACCESS_TEST' is not allowed."
     }
 
     It 'keeps rules when Invoke-Loom overrides other settings' {

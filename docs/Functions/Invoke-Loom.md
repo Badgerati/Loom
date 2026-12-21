@@ -139,7 +139,7 @@ Accept wildcard characters: False
 ```
 
 ### -OutFile
-An optional path to write the expanded template to, as UTF-8.
+An optional path to write the expanded template to, as UTF-8 without a byte order mark.
 When supplied, nothing is returned to the pipeline.
 
 ```yaml

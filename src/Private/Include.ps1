@@ -99,7 +99,7 @@ function Get-LoomIncludeState {
         $Context
     )
 
-    # Invoke-Loom sets this up for each call, but a context used directly, such as with Invoke-LoomAst, may not have it
+    # Invoke-Loom sets this up for each call, but a context used directly, such as in a test, may not have it
     if ($null -eq $Context.Includes) {
         $Context.Includes = New-LoomIncludeState -Context $Context
     }

@@ -27,6 +27,8 @@ $variables = @{ name = 'John Smith'; first = 'john'; padded = '  hello  '; csv =
 | `repeat(count)` | Repeats the string | `"-" | string:repeat(10)` | `----------` |
 | `indent(spaces)` | Indents every line | `var:lines | string:indent(4)` | each line indented by 4 |
 
+Counts can be any number; a remainder is dropped, so `repeat(2.9)` repeats twice.
+
 `repeat`, `indent` and [random](#random) can build strings of up to 500,000 characters; anything longer throws an error. Change the limit with `-MaxStringLength` on [Invoke-Loom](../../Functions/Invoke-Loom.md) or [New-LoomContext](../../Functions/New-LoomContext.md):
 
 ```powershell
@@ -39,13 +41,13 @@ $variables = @{ name = 'John Smith'; first = 'john'; padded = '  hello  '; csv =
 | Action | Description | Example | Result |
 |---|---|---|---|
 | `length` | Number of characters | `var:name | string:length` | `10` |
-| `isempty` | Whether it's empty, or `null` | `var:name | string:isempty` | `False` |
-| `contains(text)` | Contains the text, ignoring case | `var:name | string:contains("Smith")` | `True` |
-| `ccontains(text)` | Contains the text, and case must match | `var:name | string:ccontains("smith")` | `False` |
-| `matches(pattern)` | Matches a regex (case-sensitive; start it with `(?i)` to ignore case) | `var:name | string:matches("^J\w+")` | `True` |
+| `isempty` | Whether it's empty, or `null` | `var:name | string:isempty` | `false` |
+| `contains(text)` | Contains the text, ignoring case | `var:name | string:contains("Smith")` | `true` |
+| `ccontains(text)` | Contains the text, and case must match | `var:name | string:ccontains("smith")` | `false` |
+| `matches(pattern)` | Matches a regex (case-sensitive; start it with `(?i)` to ignore case) | `var:name | string:matches("^J\w+")` | `true` |
 | `get(index)` | The character at an index, as a string; negative counts from the end | `var:name | string:get(-1)` | `h` |
 
-`get` returns `$null` for an index out of range.
+`get` returns `$null` for an index out of range, or a default: `string:get(20, "-")`.
 
 `matches` throws an error if matching takes longer than 1 second, so a slow pattern can't hang the template. Change the limit with `-RegexTimeout` (in milliseconds) on [Invoke-Loom](../../Functions/Invoke-Loom.md) or [New-LoomContext](../../Functions/New-LoomContext.md):
 
@@ -56,7 +58,7 @@ $variables = @{ name = 'John Smith'; first = 'john'; padded = '  hello  '; csv =
 
 ## Split
 
-Splits into an array, on a space by default:
+Splits into an array, on a space by default, or on any text:
 
 ```powershell
 '{{ var:csv | string:split(",") | array:join(" / ") }}' | Invoke-Loom -Variables $variables

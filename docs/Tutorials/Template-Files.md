@@ -9,7 +9,7 @@ Pass a path to `-Path` on [Invoke-Loom](../Functions/Invoke-Loom.md). Any text f
     "name": "{{ var:name | string:lower }}",
     "environment": "{{ env:APP_ENV | default("dev") }}",
     "replicas": {{ var:replicas | default(1) }},
-    "debug": {{ var:debug | default(false) | ternary("true", "false") }}
+    "debug": {{ var:debug | default(false) }}
 }
 ```
 
@@ -27,7 +27,7 @@ Invoke-Loom -Path ./appsettings.template.json -Variables @{ name = 'Orders-API';
 ```
 
 !!! tip
-    Booleans output as `True` and `False`. For lower case, like JSON needs, use `ternary("true", "false")`.
+    Booleans output as `true` and `false`, so they can be used in JSON as they are.
 
 !!! tip
     Use `{{-` and `-}}` to keep expressions on their own lines in a file without leaving extra line breaks in the output. See [Whitespace Control](Template-Syntax.md#whitespace-control).
@@ -37,7 +37,7 @@ Invoke-Loom -Path ./appsettings.template.json -Variables @{ name = 'Orders-API';
 
 ## Writing Files
 
-`-OutFile` writes the result to a file instead of returning it, as UTF-8 with no trailing newline:
+`-OutFile` writes the result to a file instead of returning it, as UTF-8 with no byte order mark or trailing newline:
 
 ```powershell
 Invoke-Loom -Path ./appsettings.template.json -Variables @{ name = 'Orders-API' } -OutFile ./appsettings.json

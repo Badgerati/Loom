@@ -526,7 +526,7 @@ Describe 'Register-LoomAction' {
             $namespace | Register-LoomAction -Name 'loose' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -AllowNull) -ScriptBlock { $null -eq $Loom.Arguments[0] }
 
             { Invoke-Loom -Template '{{ "x" | acme.custom:strict(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:strict' action argument 1 can't be null."
-            Invoke-Loom -Template '{{ "x" | acme.custom:loose(null) }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ "x" | acme.custom:loose(null) }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'applies the last ArgumentType entry to any arguments after it' {
@@ -560,7 +560,7 @@ Describe 'Register-LoomAction' {
                 Invoke-LoomArgument -Loom $Loom -Index 0
             }
 
-            Invoke-Loom -Template '{{ "x" | acme.custom:twice(each:value | string:upper) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive 'True,A,B'
+            Invoke-Loom -Template '{{ "x" | acme.custom:twice(each:value | string:upper) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive 'true,A,B'
         }
 
         It 'does not evaluate a lazy argument that is not used' {
@@ -596,12 +596,12 @@ Describe 'Register-LoomAction' {
             $namespace | Register-LoomAction -Name 'loose' -Type Filter -ValueType (New-LoomValueType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value }
 
             { Invoke-Loom -Template '{{ null | acme.custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:strict' action value can't be null."
-            Invoke-Loom -Template '{{ null | acme.custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ null | acme.custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'allows a null value without a ValueType' {
             $namespace | Register-LoomAction -Name 'any' -Type Filter -ScriptBlock { $null -eq $Loom.Value }
-            Invoke-Loom -Template '{{ null | acme.custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ null | acme.custom:any }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'uses the ValueType default only when there is no value at all' {
@@ -613,7 +613,7 @@ Describe 'Register-LoomAction' {
 
         It 'keeps a single-item collection returned with the comma operator' {
             $namespace | Register-LoomAction -Name 'wrap' -Type Filter -ScriptBlock { return , @($Loom.Value) }
-            Invoke-Loom -Template '{{ "a" | acme.custom:wrap | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ "a" | acme.custom:wrap | is:array }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'checks the output of a <_> action' -ForEach @('Property', 'Function', 'Filter') {
@@ -642,7 +642,7 @@ Describe 'Register-LoomAction' {
 
             { Invoke-Loom -Template '{{ acme.custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:strict' action output can't be null."
             { Invoke-Loom -Template '{{ acme.custom:nothing }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:nothing' action output can't be null."
-            Invoke-Loom -Template '{{ acme.custom:loose | isnull }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ acme.custom:loose | isnull }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'throws, with a hint, for an array that was unrolled' {
@@ -680,7 +680,7 @@ Describe 'Register-LoomAction' {
 
         It 'allows any output without an OutputType' {
             $namespace | Register-LoomAction -Name 'any' -Type Filter -ScriptBlock { $Loom.Value }
-            Invoke-Loom -Template '{{ null | acme.custom:any | isnull }}{{ 5 | acme.custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True5'
+            Invoke-Loom -Template '{{ null | acme.custom:any | isnull }}{{ 5 | acme.custom:any }}' -Context $context | Should-BeString -CaseSensitive 'true5'
         }
 
         It 'throws the error thrown by an action' {
@@ -725,7 +725,7 @@ Describe 'Extending' {
         }
 
         It 'keeps statements, loops, variables and missing variables working' {
-            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ each:value }}{{ @end }}{{ var:name }}{{ var:missing | default("x") }}{{ coalesce(var:a, v:b, "y") }}{{ hasvar("name") }}' -Context $context | Should-BeString -CaseSensitive '12johnxyTrue'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ each:value }}{{ @end }}{{ var:name }}{{ var:missing | default("x") }}{{ coalesce(var:a, v:b, "y") }}{{ hasvar("name") }}' -Context $context | Should-BeString -CaseSensitive '12johnxytrue'
         }
 
         It 'can replace a core action' {

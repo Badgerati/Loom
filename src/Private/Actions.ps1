@@ -162,6 +162,10 @@ function Get-LoomTypeName {
         return 'int'
     }
 
+    if ($Value -is [long]) {
+        return 'long'
+    }
+
     if ($Value -is [double]) {
         return 'double'
     }
@@ -203,31 +207,44 @@ function Assert-LoomStringItem {
     }
 }
 
-function Assert-LoomArrayType {
+function Get-LoomWiderNumberType {
     param(
-        [Parameter()]
-        [AllowEmptyCollection()]
-        [System.Collections.Generic.List[object]]
-        $Items
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Left,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Right
     )
 
-    # items can't be null, and must all be the same type - values are never converted implicitly
-    $firstType = $null
+    # the type that can hold both, by the names from Get-LoomTypeName - or null if either isn't a number type
+    $types = @('int', 'long', 'double')
+    $leftIndex = $types.IndexOf($Left)
+    $rightIndex = $types.IndexOf($Right)
 
-    for ($i = 0; $i -lt $Items.Count; $i++) {
-        if ($null -eq $Items[$i]) {
-            throw "Array item $($i + 1) is null, but array items can't be null."
-        }
-
-        $type = Get-LoomTypeName -Value $Items[$i]
-
-        if ($null -eq $firstType) {
-            $firstType = $type
-        }
-        elseif ($type -ne $firstType) {
-            throw "Array items must all be the same type: item $($i + 1) is [$($type)], but item 1 is [$($firstType)]."
-        }
+    if (($leftIndex -lt 0) -or ($rightIndex -lt 0)) {
+        return $null
     }
+
+    return $types[[math]::Max($leftIndex, $rightIndex)]
+}
+
+function ConvertTo-LoomDouble {
+    param(
+        # an [int] or [long]
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Value
+    )
+
+    # null if it would lose digits, as a double can't hold every whole number past 2^53 - checked by converting it back
+    $number = [double]$Value
+    if (($Value -is [long]) -and ([bigint]$number -ne [bigint]$Value)) {
+        return $null
+    }
+
+    return $number
 }
 
 function ConvertTo-LoomInt {
@@ -243,14 +260,141 @@ function ConvertTo-LoomInt {
 
     # PowerShell turns whole number maths that overflows into a double, so check it still fits before converting it back
     if ($Value -gt [int]::MaxValue) {
-        throw "The '$($ActionName)' action result is too big for an [int]: $($Value)."
+        throw "The '$($ActionName)' action result is too big for an [int]: $($Value). Use '$($ActionName -replace '^int:', 'long:')' for bigger numbers."
     }
 
     if ($Value -lt [int]::MinValue) {
-        throw "The '$($ActionName)' action result is too small for an [int]: $($Value)."
+        throw "The '$($ActionName)' action result is too small for an [int]: $($Value). Use '$($ActionName -replace '^int:', 'long:')' for bigger numbers."
     }
 
     return [int]$Value
+}
+
+function ConvertTo-LoomLong {
+    param(
+        [Parameter(Mandatory = $true)]
+        [bigint]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    # the maths is done with [bigint], as PowerShell turns a [long] that overflows into a double, which loses digits
+    if ($Value -gt [long]::MaxValue) {
+        throw "The '$($ActionName)' action result is too big for a [long]: $($Value)."
+    }
+
+    if ($Value -lt [long]::MinValue) {
+        throw "The '$($ActionName)' action result is too small for a [long]: $($Value)."
+    }
+
+    return [long]$Value
+}
+
+function ConvertTo-LoomCount {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    # a count, length or position given as an [int] or [double] - any remainder is dropped, as in int:divide
+    if ($Value -is [int]) {
+        return $Value
+    }
+
+    $count = [math]::Truncate($Value)
+    if ([double]::IsNaN($count) -or ($count -gt [int]::MaxValue) -or ($count -lt [int]::MinValue)) {
+        throw "The '$($ActionName)' action argument doesn't fit in an [int]: $($Value)."
+    }
+
+    return [int]$count
+}
+
+function Get-LoomRange {
+    param(
+        # the start, end and step - or the start and end, or only the end
+        [Parameter(Mandatory = $true)]
+        [object[]]
+        $Arguments,
+
+        # the type of each item
+        [Parameter(Mandatory = $true)]
+        [type]
+        $Type,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    # worked out as decimals, which hold every [long], and don't build up rounding errors like doubles: these add
+    # stray digits, or lose the last item. a double is converted through its 15 reliable digits as text, as PowerShell 7
+    # otherwise keeps its rounding error
+    $invariant = [cultureinfo]::InvariantCulture
+    try {
+        $values = @(foreach ($argument in $Arguments) {
+                if ($argument -is [double]) {
+                    [decimal]::Parse($argument.ToString('G15', $invariant), [System.Globalization.NumberStyles]::Float, $invariant)
+                }
+                else {
+                    [decimal]$argument
+                }
+            })
+    }
+    catch {
+        throw "The '$($ActionName)' action arguments are too big for a range."
+    }
+
+    $start = [decimal]1
+    $end = $values[0]
+    $step = [decimal]1
+
+    if ($values.Count -ge 2) {
+        $start = $values[0]
+        $end = $values[1]
+    }
+
+    if ($values.Count -ge 3) {
+        $step = $values[2]
+    }
+
+    if ($step -eq 0) {
+        throw "The '$($ActionName)' action step can't be zero."
+    }
+
+    if (($step -gt 0) -and ($start -gt $end)) {
+        throw "The '$($ActionName)' action start value must be less than or equal to the end value."
+    }
+
+    if (($step -lt 0) -and ($start -lt $end)) {
+        throw "The '$($ActionName)' action start value must be greater than or equal to the end value, as the step is negative."
+    }
+
+    # check the size as a double first, as a huge range can be too many items for a decimal
+    $size = [math]::Floor(([double]$end - [double]$start) / [double]$step) + 1
+    if ($size -lt [int]::MaxValue) {
+        $size = [double]([math]::Floor(($end - $start) / $step) + 1)
+    }
+
+    Assert-LoomSizeLimit -Size $size -Context $Context -Kind Range -ActionName $ActionName
+
+    $items = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $size; $i++) {
+        $items.Add([System.Convert]::ChangeType($start + ($i * $step), $Type))
+    }
+
+    return , $items.ToArray()
 }
 
 function Assert-LoomSizeLimit {

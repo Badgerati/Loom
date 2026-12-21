@@ -1,6 +1,6 @@
 # double
 
-Decimal number actions. Alias: `dbl`. Filters only accept a `[double]`, so write `3.0` rather than `3`, or convert with [as:double](As.md). Their arguments can be an `[int]` or `[double]`.
+Decimal number actions. Alias: `dbl`. They accept any `[double]`, `[int]` or `[long]`, and return a `[double]`. A `[long]` with more digits than a double can hold throws. Convert other values with [as:double](As.md).
 
 The examples use:
 
@@ -24,11 +24,14 @@ Dividing by zero throws an error.
 
 ## Range
 
-Like [int:range](Int.md#range), including its size limit, but the whole numbers are returned as doubles:
+Like [int:range](Int.md#range), including its size limit, but the start, end and step can be decimals:
 
 ```powershell
-'{{ double:range(2) | foreach(each:value | double:add(0.5)) | array:join(",") }}' | Invoke-Loom
-# 1.5,2.5
+'{{ double:range(1.5, 3.5) | array:join(", ") }}' | Invoke-Loom
+# 1.5, 2.5, 3.5
+
+'{{ double:range(1.5, 3.5, 0.6) | array:join(", ") }}' | Invoke-Loom
+# 1.5, 2.1, 2.7, 3.3
 ```
 
 ## Random

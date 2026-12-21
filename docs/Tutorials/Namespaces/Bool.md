@@ -4,7 +4,7 @@ Boolean actions. Alias: `bl`.
 
 ## Random
 
-`bool:random` returns `True` or `False` at random:
+`bool:random` returns `true` or `false` at random:
 
 ```powershell
 '{{ bool:random | ternary("heads", "tails") }}' | Invoke-Loom

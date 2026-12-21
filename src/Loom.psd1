@@ -54,7 +54,6 @@
         'Get-LoomVariable',
         'Set-LoomVariable',
         'Test-LoomVariable',
-        'Invoke-LoomAst',
         'ConvertTo-LoomString',
         'Approve-LoomCollection',
         'Deny-LoomCollection',

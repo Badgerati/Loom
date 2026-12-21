@@ -395,8 +395,7 @@ function Get-LoomStatementArgument {
         return $null
     }
 
-    Assert-LoomTypeRule -Rule $ArgumentType -Value $value -Description $Description
-    return , $value
+    return , (Resolve-LoomTypeRule -Rule $ArgumentType -Value $value -Description $Description)
 }
 
 function Assert-LoomStatementRunning {

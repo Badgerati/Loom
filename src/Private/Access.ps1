@@ -2,7 +2,8 @@
 # names, set with the public Approve-/Deny- functions; there are no Invoke-Loom parameters for them. Namespaces are
 # kept by full name, such as "string" or "acme.date" (src/Private/Collections.ps1).
 #
-# Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action. Deny wins at
+# Invoke-LoomResolverAction calls Assert-LoomAccess after resolving aliases and before running the action, unless every
+# rule list is empty - so a new kind of rule has to be added to that check too. Deny wins at
 # every level. Once a collection or namespace is approved, a namespace needs its collection or itself to be. Action
 # names use -like wildcards; for env and var the name is the variable name. Actions
 # never run other actions, so what a template writes is all there is to check. Anything else that reads variables by name, such as core:vars, must check them as "var" names (Test-LoomAccess).
