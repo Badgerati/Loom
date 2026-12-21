@@ -9,14 +9,17 @@
 [![Ko-fi](https://img.shields.io/static/v1?logo=kofi&label=Ko-fi&logoColor=white&message=Buy+me+a+coffee&color=ff5f5f)](https://ko-fi.com/badgerati)
 [![PayPal](https://img.shields.io/static/v1?logo=paypal&label=PayPal&logoColor=white&message=Donate&color=00457C)](https://paypal.me/badgerati)
 
-Loom is a templating engine for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
+Loom is a type-strict, sandboxed template language for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
 
 ```powershell
 'Hello, {{ var:name | string:upper }}!' | Invoke-Loom -Variables @{ name = 'John' }
 # Hello, JOHN!
 ```
 
-It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS.
+Values are never converted behind your back, and templates can only run Loom's actions, never PowerShell code. It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS.
+
+!!! warning
+    Loom is in early development (0.x), so expect some breaking changes between releases until 1.0. They're listed in each release's notes.
 
 ## Features
 

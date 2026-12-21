@@ -1,6 +1,6 @@
 site_name: Loom
 site_author: Badgerati
-site_description: A cross-platform templating engine for PowerShell
+site_description: A cross-platform, type-strict, sandboxed template language for PowerShell
 repo_url: https://github.com/Badgerati/Loom
 site_url: https://badgerati.github.io/Loom
 edit_uri: edit/master/docs

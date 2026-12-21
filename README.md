@@ -13,7 +13,12 @@
 - [🙌 Contributing](#-contributing)
 - [📅 In Planning](#-in-planning)
 
-Loom is a cross-platform templating engine for PowerShell. Put expressions between `{{` and `}}` in any string or file, and Loom fills them in, using [variables](https://badgerati.github.io/Loom/Tutorials/Variables/), [pipelines of actions](https://badgerati.github.io/Loom/Tutorials/Template-Syntax/), [logic](https://badgerati.github.io/Loom/Tutorials/Logic/), [loops](https://badgerati.github.io/Loom/Tutorials/Loops/) and [control statements](https://badgerati.github.io/Loom/Tutorials/Statements/) like `@if` and `@foreach`. Templates can't run PowerShell code, only Loom's actions and any [custom actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/) you add.
+Loom is a cross-platform, type-strict, sandboxed template language for PowerShell. Put expressions between `{{` and `}}` in any string or file, and Loom fills them in, using [variables](https://badgerati.github.io/Loom/Tutorials/Variables/), [pipelines of actions](https://badgerati.github.io/Loom/Tutorials/Template-Syntax/), [logic](https://badgerati.github.io/Loom/Tutorials/Logic/), [loops](https://badgerati.github.io/Loom/Tutorials/Loops/) and [control statements](https://badgerati.github.io/Loom/Tutorials/Statements/) like `@if` and `@foreach`.
+
+Values are never converted behind your back, and templates can't run PowerShell code, only Loom's actions and any [custom actions](https://badgerati.github.io/Loom/Tutorials/Custom-Actions/) you add.
+
+> [!WARNING]
+> Loom is in early development (0.x), so expect some breaking changes between releases until 1.0. They're listed in each release's notes.
 
 ```powershell
 $template = @'
@@ -100,9 +105,13 @@ Invoke-Build Test
 
 ## 📅 In Planning
 
-Other potential feature ideas in planning are as follows:
+Ideas for the next release, 0.3:
 
-* Dictionary "literal" values, as `<"key": "value">`
-* Locally scoped variables within `foreach`, `while`, etc.
-* Loading partial templates from other files
-* Control statements, such as `foreach` and `while` over contained text/templates
+* Lookups on variables, such as `var:user.name`
+* Consistent output for dates, GUIDs and objects, and fixed decimal places
+* `[pscustomobject]`, such as from `ConvertFrom-Json`, working as a dictionary
+* Comments in templates
+* Looping over dictionaries, with `each:key`
+* A `date` namespace, and `as:json`
+* Optional output escaping, such as for HTML
+* Reusing a parsed template, for faster repeated rendering
