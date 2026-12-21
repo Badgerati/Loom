@@ -23,7 +23,7 @@
     Copyright         = 'Copyright (c) 2026 Matthew Kelly (Badgerati), licensed under the MIT License.'
 
     # Description of the functionality provided by this module
-    Description       = 'A cross-platform templating engine for PowerShell'
+    Description       = 'A cross-platform, type-strict, sandboxed template language for PowerShell'
 
     # Minimum version of the Windows PowerShell engine required by this module
     PowerShellVersion = '5.1'
