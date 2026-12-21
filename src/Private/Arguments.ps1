@@ -5,10 +5,12 @@
 #   accept their own kind (Assert-LoomTypeRuleKind), so an option that doesn't apply can't be used by mistake.
 # - Values are checked with Resolve-LoomTypeRule, which returns the value to use. No rule at all means any type; for an
 #   argument it also means not null.
-# - Nothing is converted, except between number types when nothing is lost: [int] accepts a [long] that fits, [long] an
-#   [int], and [double] either of them if it can hold every digit - and the action gets the type it asked for. A type that matches exactly comes
-#   first. Output has to match exactly.
-# - A count, length or position, such as string:repeat's, takes ([int]), ([double]), and drops the remainder with
+# - Nothing is converted, except between number types: [int] accepts a [long] that fits, [long] an [int], and [decimal]
+#   either of them - and the action gets the type it asked for. A type that matches exactly comes first.
+# - [decimal], [double] and [single] are all "decimal" to a template. Values from PowerShell are usually doubles, so an
+#   action asking for a [decimal] gets them converted (ConvertTo-LoomDecimal), and a custom one can ask for a [double].
+# - Output has to match exactly, apart from those three counting as the same type.
+# - A count, length or position, such as string:repeat's, takes ([int]), ([decimal]), and drops the remainder with
 #   ConvertTo-LoomCount.
 
 function New-LoomTypeRule {
@@ -98,8 +100,8 @@ function Get-LoomTypeDisplayName {
         return 'long'
     }
 
-    if ($Type -eq [double]) {
-        return 'double'
+    if (($Type -eq [decimal]) -or ($Type -eq [double]) -or ($Type -eq [single])) {
+        return 'decimal'
     }
 
     if ($Type -eq [bool]) {
@@ -207,24 +209,39 @@ function Resolve-LoomTypeRule {
         }
     }
 
-    # a whole number can be used as another number type, as long as it fits
+    # numbers can be used as another number type, as long as they fit - except as output, where a script block can still
+    # give a double for a decimal, as they're the same type to a template
     $hint = Get-LoomOutputHint -Rule $Rule
-    if ((($Value -is [int]) -or ($Value -is [long])) -and ($Rule.Kind -ine 'Output')) {
+    $isWhole = (($Value -is [int]) -or ($Value -is [long]))
+    $isDecimal = Test-LoomDecimal -Value $Value
+
+    if ($Rule.Kind -ieq 'Output') {
+        if ($isDecimal -and (($types -contains [decimal]) -or ($types -contains [double]) -or ($types -contains [single]))) {
+            return $Value
+        }
+    }
+    elseif ($isWhole -or $isDecimal) {
         foreach ($type in $types) {
-            if ($type -eq [long]) {
-                return [long]$Value
+            if ($type -eq [decimal]) {
+                $number = ConvertTo-LoomDecimal -Value $Value
+                if ($null -eq $number) {
+                    throw "$($Description) doesn't fit in a [decimal]: $($Value)."
+                }
+
+                return $number
             }
 
-            if ($type -eq [double]) {
-                $number = ConvertTo-LoomDouble -Value $Value
-                if ($null -ne $number) {
-                    return $number
-                }
+            # only a custom action asks for these, and gets the nearest one
+            if (($type -eq [double]) -or ($type -eq [single])) {
+                return ($Value -as $type)
+            }
 
-                # not fitting in an [int] says more, for a count that accepts either
-                if ([string]::IsNullOrEmpty($hint)) {
-                    $hint = " $($Value) would lose digits as a [double]. Use 'as:double' to convert it anyway."
-                }
+            if (!$isWhole) {
+                continue
+            }
+
+            if ($type -eq [long]) {
+                return [long]$Value
             }
 
             if ($type -eq [int]) {

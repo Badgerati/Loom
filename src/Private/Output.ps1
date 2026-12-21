@@ -34,19 +34,19 @@ function ConvertTo-LoomJson {
 
     $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
-    # whole numbers and decimals, of any size - by type code, as Windows PowerShell 5.1 has no [short] and others
+    # whole numbers, of any size - by type code, as Windows PowerShell 5.1 has no [short] and others
     $typeCode = [System.Type]::GetTypeCode($Value.GetType())
-    if (@('SByte', 'Byte', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64', 'Decimal') -contains [string]$typeCode) {
+    if (@('SByte', 'Byte', 'Int16', 'UInt16', 'Int32', 'UInt32', 'Int64', 'UInt64') -contains [string]$typeCode) {
         return $Value.ToString($invariant)
     }
 
-    if (($typeCode -eq [System.TypeCode]::Double) -or ($typeCode -eq [System.TypeCode]::Single)) {
+    if (Test-LoomDecimal -Value $Value) {
         # JSON has no NaN or infinity, so those are strings
         if ([double]::IsNaN($Value) -or [double]::IsInfinity($Value)) {
             return (ConvertTo-LoomJsonString -Value $Value.ToString($invariant))
         }
 
-        return $Value.ToString('R', $invariant)
+        return (ConvertTo-LoomDecimalText -Value $Value)
     }
 
     if ($Value -is [string]) {
@@ -109,6 +109,25 @@ function ConvertTo-LoomJsonString {
     }
 
     return "`"$($text)`""
+}
+
+function ConvertTo-LoomDecimalText {
+    param(
+        # a [decimal], [double] or [single]
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Value
+    )
+
+    # with "." in any culture, and without the trailing zeros a decimal remembers, as 2.50 * 2 is 5.00
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $number = ConvertTo-LoomDecimal -Value $Value
+    if ($null -ne $number) {
+        return $number.ToString('0.############################', $invariant)
+    }
+
+    # a double that a decimal can't hold, such as 1E+40 or NaN
+    return $Value.ToString('R', $invariant)
 }
 
 function Write-LoomFile {

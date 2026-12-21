@@ -74,7 +74,7 @@ function Register-LoomActionArrayFilter {
     }
 
     Add-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
-        New-LoomArgumentType -Type ([int]), ([double])
+        New-LoomArgumentType -Type ([int]), ([decimal])
         New-LoomArgumentType -Lazy -AllowNull
     ) -ScriptBlock {
         $index = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action

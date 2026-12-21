@@ -8,7 +8,7 @@ Thanks for your order #{{ var:order | dict:get("id") }}! Here's what you bought:
 
 {{ var:customer | dict:get("address") | string:indent(2) }}
 
-Total: {{ var:order | dict:get("total") | double:round(2) | as:string | string:append(" GBP") }}{{ var:order | dict:get("discount") | isnull | ternary("", var:order | dict:get("discount") | string:wrap(" (with discount code ", ")")) }}
+Total: {{ var:order | dict:get("total") | decimal:round(2) | as:string | string:append(" GBP") }}{{ var:order | dict:get("discount") | isnull | ternary("", var:order | dict:get("discount") | string:wrap(" (with discount code ", ")")) }}
 
 {{ var:customer | dict:get("member") | default(false) | ternary("As a member, your next order ships free!", "Join our members' club for free shipping!") }}
 

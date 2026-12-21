@@ -41,9 +41,14 @@ function ConvertTo-LoomResolver {
         throw "The whole number '$($SubExpression)' is too big. Write it as a decimal, such as '$($SubExpression).0'."
     }
 
-    # double literal - ie: 3.14
+    # decimal literal - ie: 3.14
     if ($SubExpression -match '^\-?\d+\.\d+$') {
-        return New-LoomResolverLiteral -Value ([double]$SubExpression)
+        $number = [decimal]0
+        if ([decimal]::TryParse($SubExpression, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        throw "The number '$($SubExpression)' is too big for a [decimal]."
     }
 
     # boolean literal - ie: true or false
@@ -288,7 +293,7 @@ function Invoke-LoomResolver {
     }
 
     # if it's an array literal, evaluate and check each item - they can't be null, and must all be the same type. a mix of
-    # number types becomes the widest of them, so [1, 2.5] is an array of doubles
+    # number types becomes the widest of them, so [1, 2.5] is an array of decimals
     if ($Resolver.Type -ieq 'Array') {
         if ($null -ne $Value) {
             throw 'Cannot provide a value to an array literal.'
@@ -297,7 +302,6 @@ function Invoke-LoomResolver {
         $items = [System.Collections.Generic.List[object]]::new()
         $arrayType = $null
         $isMixed = $false
-        $hasLong = $false
 
         foreach ($item in $Resolver.Items) {
             $itemValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
@@ -312,11 +316,18 @@ function Invoke-LoomResolver {
                 throw "Array item $($items.Count + 1) is null, but array items can't be null."
             }
 
+            # a double, such as from a variable, is a decimal like any other
+            if (($itemValue -is [double]) -or ($itemValue -is [single])) {
+                $number = ConvertTo-LoomDecimal -Value $itemValue
+                if ($null -eq $number) {
+                    throw "Array item $($items.Count + 1) doesn't fit in a [decimal]: $($itemValue)."
+                }
+
+                $itemValue = $number
+            }
+
             $items.Add($itemValue)
             $itemType = Get-LoomTypeName -Value $itemValue
-            if ($itemType -eq 'long') {
-                $hasLong = $true
-            }
 
             if ($null -eq $arrayType) {
                 $arrayType = $itemType
@@ -334,29 +345,12 @@ function Invoke-LoomResolver {
             return , $items.ToArray()
         }
 
-        # a cast converts every item at once, but rounds a long that a double can't hold, so those are checked one by one
+        # a cast converts every item at once
         if ($arrayType -eq 'long') {
             return , [object[]][long[]]$items
         }
 
-        if (!$hasLong) {
-            return , [object[]][double[]]$items
-        }
-
-        for ($i = 0; $i -lt $items.Count; $i++) {
-            if ($items[$i] -is [double]) {
-                continue
-            }
-
-            $number = ConvertTo-LoomDouble -Value $items[$i]
-            if ($null -eq $number) {
-                throw "Array item $($i + 1) can't be a [double] without losing digits: $($items[$i]). Use 'as:double' to convert it anyway."
-            }
-
-            $items[$i] = $number
-        }
-
-        return , $items.ToArray()
+        return , [object[]][decimal[]]$items
     }
 
     # if it's a dictionary literal, evaluate each value in order - values can be null, unlike array items

@@ -353,30 +353,29 @@ function Register-LoomActionCoreFilter {
     }
 
     Add-LoomAction @Parameters @comparable -Name 'gt' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
-        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
-        return $Loom.Value -gt $Loom.Arguments[0]
+        $left, $right = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
+        return $left -gt $right
     }
 
     Add-LoomAction @Parameters @comparable -Name 'lt' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
-        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
-        return $Loom.Value -lt $Loom.Arguments[0]
+        $left, $right = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
+        return $left -lt $right
     }
 
     Add-LoomAction @Parameters @comparable -Name 'ge' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
-        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
-        return $Loom.Value -ge $Loom.Arguments[0]
+        $left, $right = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
+        return $left -ge $right
     }
 
     Add-LoomAction @Parameters @comparable -Name 'le' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
-        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
-        return $Loom.Value -le $Loom.Arguments[0]
+        $left, $right = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
+        return $left -le $right
     }
 
     Add-LoomAction @Parameters @comparable -Name 'between' -MinArguments 2 -MaxArguments 2 -ScriptBlock {
-        foreach ($argument in $Loom.Arguments) {
-            Assert-LoomComparable -Left $Loom.Value -Right $argument -ActionName $Loom.Action
-        }
-
-        return ($Loom.Value -ge $Loom.Arguments[0]) -and ($Loom.Value -le $Loom.Arguments[1])
+        # check both types before comparing either
+        $low = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
+        $high = Get-LoomComparablePair -Left $Loom.Value -Right $Loom.Arguments[1] -ActionName $Loom.Action
+        return ($low[0] -ge $low[1]) -and ($high[0] -le $high[1])
     }
 }
