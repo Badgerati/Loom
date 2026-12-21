@@ -163,6 +163,66 @@ function Find-LoomNamespace {
     throw (Get-LoomUnknownNamespaceMessage -Context $Context -Collection $collection -Name $name)
 }
 
+function Join-LoomSuggestion {
+    param(
+        # each one already in quotes
+        [Parameter(Mandatory = $true)]
+        [string[]]
+        $Name
+    )
+
+    # "'a'", "'a' or 'b'", or "'a', 'b' or 'c'"
+    $sorted = @($Name | Sort-Object)
+    if ($sorted.Count -eq 1) {
+        return $sorted[0]
+    }
+
+    return "$($sorted[0..($sorted.Count - 2)] -join ', ') or $($sorted[-1])"
+}
+
+function Get-LoomUnknownActionMessage {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        # the table of the namespace it was looked for in
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Namespace,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Name
+    )
+
+    $message = "Unknown action: '$($Namespace.FullName):$($Name)'"
+
+    # another namespace may have it, such as "string" for "upper" - in the same collection, or any it extends
+    $matching = [System.Collections.Generic.List[string]]::new()
+    $visited = @()
+    $collectionName = $Namespace.Collection
+
+    while (![string]::IsNullOrEmpty($collectionName) -and ($visited -notcontains $collectionName)) {
+        $visited += $collectionName
+        $collection = Find-LoomCollection -Context $Context -Name $collectionName
+
+        foreach ($other in $collection.Namespaces.Values) {
+            if ($other.Actions.ContainsKey($Name)) {
+                $matching.Add("'$($other.FullName):$($Name)'")
+            }
+        }
+
+        $collectionName = $collection.Extends
+    }
+
+    if ($matching.Count -gt 0) {
+        $message += ". Did you mean $(Join-LoomSuggestion -Name $matching)?"
+    }
+
+    return $message
+}
+
 function Get-LoomUnknownNamespaceMessage {
     param(
         [Parameter(Mandatory = $true)]
@@ -200,7 +260,7 @@ function Get-LoomUnknownNamespaceMessage {
         })
 
     if ($matching.Count -gt 0) {
-        $message += ". Did you mean $(($matching | Sort-Object) -join ' or ')?"
+        $message += ". Did you mean $(Join-LoomSuggestion -Name $matching)?"
     }
 
     return $message

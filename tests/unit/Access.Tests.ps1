@@ -88,7 +88,7 @@ Describe 'Deny-LoomCollection' {
     It 'blocks every namespace in it, and allows the rest' {
         $context | Deny-LoomCollection -Name 'acme'
         { Invoke-Loom -Template '{{ acme.one:x }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'acme.one:x' is not allowed."
-        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
     }
 
     It 'wins over an approved collection and namespace' {
@@ -143,9 +143,9 @@ Describe 'Collection access rules' {
     It 'allows everything for a context with only some of the access rules' {
         $context = New-LoomContext
         $context.Access = @{ Actions = @{} }
-        Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
         $context | Deny-LoomNamespace -Namespace 'core'
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:upper' is not allowed."
+        { Invoke-Loom -Template '{{ "a" | isnull }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:isnull' is not allowed."
     }
 }
 
@@ -158,7 +158,7 @@ Describe 'Approve-LoomNamespace' {
 
     It 'applies to the default namespace' {
         $context = New-LoomContext | Approve-LoomNamespace -Namespace 'string' -PassThru
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:upper' is not allowed."
+        { Invoke-Loom -Template '{{ "a" | isnull }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:isnull' is not allowed."
     }
 
     It 'accepts an alias, and stores the namespace name' {
@@ -233,7 +233,7 @@ Describe 'Deny-LoomNamespace' {
 Describe 'Approve-LoomAction' {
     It 'allows only approved actions in the namespace' {
         $context = New-LoomContext | Approve-LoomAction -Namespace 'int' -Name 'random', 'range' -PassThru
-        Invoke-Loom -Template '{{ int:range(3) | join(",") }}' -Context $context | Should-BeString -CaseSensitive '1,2,3'
+        Invoke-Loom -Template '{{ int:range(3) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive '1,2,3'
         { Invoke-Loom -Template '{{ int:add(1, 2) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'int:add' is not allowed."
     }
 
@@ -368,12 +368,6 @@ Describe 'Access rules' {
         $context.Remove('Access')
         $context | Deny-LoomNamespace -Namespace 'env'
         { Invoke-Loom -Template '{{ env:LOOM_ACCESS_TEST }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:LOOM_ACCESS_TEST' is not allowed."
-    }
-
-    It 'lets generic core actions pass their work to other namespaces' {
-        $context = New-LoomContext | Approve-LoomNamespace -Namespace 'core' -PassThru
-        Invoke-Loom -Template '{{ "abc" | upper }}' -Context $context | Should-BeString -CaseSensitive 'ABC'
-        Invoke-Loom -Template '{{ "a,b" | split(",") | join("-") }}' -Context $context | Should-BeString -CaseSensitive 'a-b'
     }
 
     It 'does not evaluate the arguments of a blocked action' {

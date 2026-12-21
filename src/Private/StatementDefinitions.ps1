@@ -335,7 +335,7 @@ function Get-LoomUnknownStatementMessage {
             })
 
         if ($matching.Count -gt 0) {
-            return "$($message) Did you mean $(($matching | Sort-Object) -join ' or ')?"
+            return "$($message) Did you mean $(Join-LoomSuggestion -Name $matching)?"
         }
     }
 

@@ -24,14 +24,14 @@ $variables = @{ tags = @('web', 'api', 'prod'); nums = @(3, 8, 1, 6) }
 Transforms every item, and returns a new array:
 
 ```powershell
-'{{ var:tags | foreach(each:value | upper) | join(", ") }}' | Invoke-Loom -Variables $variables
+'{{ var:tags | foreach(each:value | string:upper) | array:join(", ") }}' | Invoke-Loom -Variables $variables
 # WEB, API, PROD
 ```
 
 `each:index` is an `[int]`, so convert it before using string actions:
 
 ```powershell
-'{{ var:tags | foreach(each:index | as:string | str:append(". ") | str:append(each:value)) | join(", ") }}' |
+'{{ var:tags | foreach(each:index | as:string | string:append(". ") | string:append(each:value)) | array:join(", ") }}' |
     Invoke-Loom -Variables $variables
 # 0. web, 1. api, 2. prod
 ```
@@ -41,7 +41,7 @@ Transforms every item, and returns a new array:
 Keeps the items where the expression is `True`:
 
 ```powershell
-'{{ var:nums | where(each:value | gt(4)) | join(",") }}' | Invoke-Loom -Variables $variables
+'{{ var:nums | where(each:value | gt(4)) | array:join(",") }}' | Invoke-Loom -Variables $variables
 # 8,6
 ```
 
@@ -61,8 +61,8 @@ $items = @(
 $template = @'
 {{ var:items |
     where(each:value | dict:get("enabled")) |
-    foreach(each:value | dict:get("name") | upper) |
-    join(", ") }}
+    foreach(each:value | dict:get("name") | string:upper) |
+    array:join(", ") }}
 '@
 
 $template | Invoke-Loom -Variables @{ items = $items }
@@ -74,10 +74,10 @@ $template | Invoke-Loom -Variables @{ items = $items }
 `break` leaves the innermost loop, and `continue` moves on to its next item. The current item is left out either way. Pipe in a condition, and they only apply when it's `True`; otherwise, they return their argument:
 
 ```powershell
-'{{ var:nums | foreach(each:value | eq(1) | break(each:value) | int:multiply(2)) | join(",") }}' | Invoke-Loom -Variables $variables
+'{{ var:nums | foreach(each:value | eq(1) | break(each:value) | int:multiply(2)) | array:join(",") }}' | Invoke-Loom -Variables $variables
 # 6,16
 
-'{{ var:nums | foreach(each:value | eq(1) | continue(each:value) | int:multiply(2)) | join(",") }}' | Invoke-Loom -Variables $variables
+'{{ var:nums | foreach(each:value | eq(1) | continue(each:value) | int:multiply(2)) | array:join(",") }}' | Invoke-Loom -Variables $variables
 # 6,16,12
 ```
 
@@ -90,14 +90,14 @@ $template | Invoke-Loom -Variables @{ items = $items }
 `continue` takes the same forms, and `break(condition, value)` is the same as piping the condition in. The value is only evaluated when it's returned, so the condition can guard it:
 
 ```powershell
-'{{ var:names | foreach(each:value | isnull | continue(each:value | upper)) | join(", ") }}' | Invoke-Loom -Variables @{ names = @('Ann', $null, 'Bob') }
+'{{ var:names | foreach(each:value | isnull | continue(each:value | string:upper)) | array:join(", ") }}' | Invoke-Loom -Variables @{ names = @('Ann', $null, 'Bob') }
 # ANN, BOB
 ```
 
 They also work inside other actions, such as `ternary` or `switch`:
 
 ```powershell
-'{{ var:tags | foreach(each:value | switch(<web: "Website", prod: break()>, "Other")) | join(", ") }}' | Invoke-Loom -Variables $variables
+'{{ var:tags | foreach(each:value | switch(<web: "Website", prod: break()>, "Other")) | array:join(", ") }}' | Invoke-Loom -Variables $variables
 # Website, Other
 ```
 
@@ -111,6 +111,6 @@ They also work inside other actions, such as `ternary` or `switch`:
 Loop over numbers with [int:range](Namespaces/Int.md#range):
 
 ```powershell
-'{{ int:range(5) | where(each:value | int:mod(2) | eq(0)) | join(",") }}' | Invoke-Loom
+'{{ int:range(5) | where(each:value | int:mod(2) | eq(0)) | array:join(",") }}' | Invoke-Loom
 # 2,4
 ```

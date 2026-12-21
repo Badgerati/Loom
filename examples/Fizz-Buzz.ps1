@@ -17,7 +17,7 @@ $template = @'
             )
         )
     ) |
-    join(', ')
+    array:join(', ')
 }}
 '@
 

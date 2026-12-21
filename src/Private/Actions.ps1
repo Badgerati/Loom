@@ -1,57 +1,70 @@
-function Resolve-LoomActionByType {
+function ConvertTo-LoomNumber {
     param(
-        [Parameter(Mandatory = $true)]
-        [string]
-        $Name,
-
         [Parameter()]
         [object]
-        $Value,
-
-        # the generic action's arguments, already evaluated - so they aren't evaluated again
-        [Parameter()]
-        [AllowEmptyCollection()]
-        [AllowNull()]
-        [object[]]
-        $ArgumentValues = @(),
-
-        [Parameter()]
-        [hashtable]
-        $Context,
-
-        [Parameter()]
-        [object]
-        $Default
+        $Value
     )
 
-    $params = @{
-        Name           = $Name
-        Value          = $Value
-        ArgumentValues = $ArgumentValues
-        Context        = $Context
-        InPipeline     = $true
-        Internal       = $true
+    # any number, or text holding one, as a double - or null if it isn't one. bools are 1 or 0
+    if (($Value -is [bool]) -or ($Value -is [enum]) -or (Test-LoomNumber -Value $Value)) {
+        return [System.Convert]::ToDouble($Value)
     }
 
-    # always to the built-in namespaces, whatever the default collection is - strings and dictionaries first, because they're also IEnumerable
-    if ($Value -is [string]) {
-        return Invoke-LoomResolverAction -Namespace 'loom.string' @params
+    if ($Value -isnot [string]) {
+        return $null
     }
 
-    if ($Value -is [System.Collections.IDictionary]) {
-        return Invoke-LoomResolverAction -Namespace 'loom.dict' @params
+    # digits, with an optional sign, decimals and exponent. a cast also takes "1kb" in PowerShell 7, and "1,5" as 15
+    $number = 0.0
+    $style = [System.Globalization.NumberStyles]::Float
+    if (![double]::TryParse($Value, $style, [cultureinfo]::InvariantCulture, [ref]$number)) {
+        return $null
     }
 
-    if ($Value -is [System.Collections.IEnumerable]) {
-        return Invoke-LoomResolverAction -Namespace 'loom.array' @params
+    # PowerShell 7 parses numbers too big for a double as infinity, where 5.1 doesn't parse them
+    if ([double]::IsNaN($number) -or [double]::IsInfinity($number)) {
+        return $null
     }
 
-    # return raw value, or default if provided
-    if ($PSBoundParameters.ContainsKey('Default')) {
-        return , $Default
+    return $number
+}
+
+function Get-LoomConvertDefault {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Loom,
+
+        # the type it's converting to, as Loom names it
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Type,
+
+        # an example default, for the error
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Example
+    )
+
+    # the value can't be converted, so use the default - which is lazy, so it's only evaluated now
+    if ($Loom.Arguments.Count -gt 0) {
+        return Invoke-LoomArgument -Loom $Loom -Index 0
     }
 
-    return , $Value
+    $description = 'null'
+    if ($null -ne $Loom.Value) {
+        $description = "[$(Get-LoomTypeName -Value $Loom.Value)]"
+
+        # short values are shown, as they're what's wrong
+        if (($Loom.Value -is [string]) -and ($Loom.Value.Length -le 50)) {
+            $description = "'$($Loom.Value)'"
+        }
+        elseif (Test-LoomNumber -Value $Loom.Value) {
+            $description = ConvertTo-LoomString -Value $Loom.Value
+        }
+    }
+
+    throw "The '$($Loom.Action)' action can't convert $($description) to [$($Type)]. Give it a default, such as '$($Loom.Action)($($Example))', to avoid this error."
 }
 
 function Test-LoomArray {
@@ -166,6 +179,28 @@ function Get-LoomTypeName {
     }
 
     return $Value.GetType().FullName
+}
+
+function Assert-LoomStringItem {
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
+        [object]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    $index = 0
+    foreach ($item in $Value) {
+        $index++
+        if ($item -isnot [string]) {
+            $type = if ($null -eq $item) { 'null' } else { "[$(Get-LoomTypeName -Value $item)]" }
+            throw "The '$($ActionName)' action value must only have [string] items, but item $($index) is $($type)."
+        }
+    }
 }
 
 function Assert-LoomArrayType {

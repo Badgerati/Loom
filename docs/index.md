@@ -12,7 +12,7 @@
 Loom is a templating engine for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
 
 ```powershell
-'Hello, {{ var:name | upper }}!' | Invoke-Loom -Variables @{ name = 'John' }
+'Hello, {{ var:name | string:upper }}!' | Invoke-Loom -Variables @{ name = 'John' }
 # Hello, JOHN!
 ```
 
@@ -21,7 +21,7 @@ It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS
 ## Features
 
 - 🧩 **Variables:** insert values you pass in, or environment variables.
-- 🔗 **Pipelines:** chain actions together, like `var:name | trim | lower`.
+- 🔗 **Pipelines:** chain actions together, like `var:name | string:trim | string:lower`.
 - 🧰 **Built-in actions:** for strings, numbers, arrays and dictionaries.
 - 🔀 **Logic:** comparisons, `and`/`or`/`not`, `ternary` and defaults.
 - 🔁 **Loops:** transform and filter lists with `foreach` and `where`.
@@ -39,7 +39,7 @@ Fill in a config file, with defaults for anything missing:
 ```powershell
 $template = @'
 {
-    "name": "{{ var:name | lower }}",
+    "name": "{{ var:name | string:lower }}",
     "environment": "{{ env:APP_ENV | default("dev") }}",
     "replicas": {{ var:replicas | default(1) }}
 }
@@ -59,7 +59,7 @@ $template | Invoke-Loom -Variables @{ name = 'Orders-API'; replicas = 3 }
 Filter and transform a list:
 
 ```powershell
-'{{ var:tags | where(each:value | ne("internal")) | upper | join(", ") }}' |
+'{{ var:tags | where(each:value | ne("internal")) | array:upper | array:join(", ") }}' |
     Invoke-Loom -Variables @{ tags = @('web', 'internal', 'api') }
 # WEB, API
 ```

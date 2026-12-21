@@ -42,7 +42,7 @@ Acme
 - An included template only sees the [variables passed to it](#variables), as the second argument.
 - The alias `tpl` works too: `tpl:include("partials/footer.txt")`.
 - The path can come from a pipeline, such as `var:theme | string:append(".txt") | template:include`.
-- The output is text, so it can be piped on: `template:include("footer.txt") | upper`.
+- The output is text, so it can be piped on: `template:include("footer.txt") | string:upper`.
 - A `.loom` file is rendered as a [script](Scripts.md).
 - Included templates are read as UTF-8, and use the same [trim mode](Template-Syntax.md#whitespace-control).
 
@@ -90,7 +90,7 @@ Pass them as a [dictionary](Template-Syntax.md#dictionaries), such as the curren
 
 ```powershell
 # templates/user.txt: {{ var:user | dict:get("name") }} <{{ var:user | dict:get("email") }}>
-# templates/users.txt: {{ var:users | foreach(template:include("user.txt", <user: each:value>)) | join(", ") }}
+# templates/users.txt: {{ var:users | foreach(template:include("user.txt", <user: each:value>)) | array:join(", ") }}
 $users = @(
     @{ name = 'John'; email = 'john@example.com' }
     @{ name = 'Ann'; email = 'ann@example.com' }

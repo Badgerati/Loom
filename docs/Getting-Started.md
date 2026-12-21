@@ -51,14 +51,14 @@ Missing variables output nothing. Use `default` for a fallback:
 Chain actions with `|`. Each one receives the result of the one before:
 
 ```powershell
-'{{ var:name | trim | upper }}' | loom -Variables @{ name = '  john  ' }
+'{{ var:name | string:trim | string:upper }}' | loom -Variables @{ name = '  john  ' }
 # JOHN
 ```
 
 Arguments go in brackets, and can be pipelines too:
 
 ```powershell
-'{{ var:first | str:append(" ") | str:append(var:last | upper) }}' |
+'{{ var:first | string:append(" ") | string:append(var:last | string:upper) }}' |
     loom -Variables @{ first = 'John'; last = 'Smith' }
 # John SMITH
 ```
@@ -69,7 +69,7 @@ Given `greeting.txt`:
 
 ```text
 Dear {{ var:name }},
-Your order of {{ var:items | length }} items has shipped: {{ var:items | join(", ") }}.
+Your order of {{ var:items | array:length }} items has shipped: {{ var:items | array:join(", ") }}.
 ```
 
 Expand it with `-Path`, and optionally save the result with `-OutFile`:

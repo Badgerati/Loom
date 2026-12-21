@@ -18,9 +18,9 @@ Loom is a cross-platform templating engine for PowerShell. Put expressions betwe
 ```powershell
 $template = @'
 {
-    "name": "{{ var:name | lower }}",
+    "name": "{{ var:name | string:lower }}",
     "environment": "{{ env:APP_ENV | default("dev") }}",
-    "tags": {{ var:tags | where(each:value | ne("internal")) | join('", "') | string:wrap('["', '"]') }}
+    "tags": {{ var:tags | where(each:value | ne("internal")) | array:join('", "') | string:wrap('["', '"]') }}
 }
 '@
 
@@ -60,7 +60,7 @@ This regenerates the function reference and builds the site into `./site`. To pr
 * Expand templates from strings or files, and write the output to files
 * Include shared templates, such as headers and footers, from allowed folders only
 * Variables, environment variables, and defaults for missing values, with clear errors for typos
-* Pipelines of actions, such as `var:name | trim | lower`
+* Pipelines of actions, such as `var:name | string:trim | string:lower`
 * Jinja-style whitespace control, with `{{-` and `-}}`
 * Several expressions per block with `;`, and `.loom` script files made only of expressions
 * Built-in actions for strings, integers, decimals, booleans, arrays and dictionaries

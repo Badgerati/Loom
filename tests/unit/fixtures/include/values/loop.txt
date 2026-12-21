@@ -1,1 +1,1 @@
-{{ var:items | foreach(template:include("row.txt", <item: each:value, index: each:index>)) | join(",") }}
+{{ var:items | foreach(template:include("row.txt", <item: each:value, index: each:index>)) | array:join(",") }}

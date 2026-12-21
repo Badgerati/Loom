@@ -193,7 +193,7 @@ $template | Invoke-Loom -Variables @{
 ```powershell
 $template = @'
 {{ @void var:port | is:int | assert("port must be a whole number") }}
-{{ @void var:users | length | var("total") }}
+{{ @void var:users | array:length | var("total") }}
 Total: {{ var:total }}
 '@
 
@@ -229,7 +229,7 @@ A block can hold several statements, separated by `;`, like [multiple expression
 In a [script](Scripts.md), every statement is separated by `;`:
 
 ```powershell
-'@foreach var:items; each:value | upper; string:newline; @end' | Invoke-Loom -Variables @{ items = @('a', 'b') } -AsScript
+'@foreach var:items; each:value | string:upper; string:newline; @end' | Invoke-Loom -Variables @{ items = @('a', 'b') } -AsScript
 # A
 # B
 ```

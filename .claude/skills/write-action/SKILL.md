@@ -42,8 +42,8 @@ Add-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Argument
 - **Regex:** match through `Test-LoomRegexMatch` (`src/Private/Actions.ps1`), never `[regex]` or `-match` directly. `Defaults.RegexTimeout` (milliseconds, default 1000) is one budget across all values, and templates can't set it.
 - **Size limits:** when the output's size comes from an argument (`string:repeat`, `string:indent`, `string:random`, `int:range`, `double:range`), call `Assert-LoomSizeLimit` with the calculated size **before** building anything, using `[double]` arithmetic so it can't overflow. `-Kind String` checks `Defaults.MaxStringLength` (default 500000); `-Kind Range` checks `Defaults.MaxRangeSize` (default 5000). Counts must also be zero or more.
 - **Errors for the template's author** (like `core:throw`) go through `Invoke-LoomThrow`, which gives the `LoomTemplateThrow` error ID. Other errors are a plain `throw` with a message.
-- **Access:** actions run through `Invoke-LoomResolverAction` are access-checked for you. If you dispatch to another action yourself, use `Resolve-LoomActionByType` (below), which skips the check as internal routing; don't add another dispatch path without a check (see the header of `src/Private/Access.ps1`).
-- To pass the work to the namespace that matches the value's type (as the generic `core` filters do), call `Resolve-LoomActionByType -Name '<name>' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context`. It passes the values on without evaluating them again, and skips access checks. Declare the router's arguments with `-AllowNull` and no `-Type`, so the target action's rules give the error.
+- **Access:** actions run through `Invoke-LoomResolverAction` are access-checked for you. Don't run another action from an action, as that would be a dispatch path without a check (see the header of `src/Private/Access.ps1`).
+- Put an action for one type in that type's namespace, not in `core`. Conditions are `[bool]`, with `-AllowNull` so `null` counts as false.
 
 ## A new namespace
 

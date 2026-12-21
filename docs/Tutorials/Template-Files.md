@@ -6,7 +6,7 @@ Pass a path to `-Path` on [Invoke-Loom](../Functions/Invoke-Loom.md). Any text f
 
 ```json
 {
-    "name": "{{ var:name | lower }}",
+    "name": "{{ var:name | string:lower }}",
     "environment": "{{ env:APP_ENV | default("dev") }}",
     "replicas": {{ var:replicas | default(1) }},
     "debug": {{ var:debug | default(false) | ternary("true", "false") }}

@@ -32,46 +32,63 @@ function Register-LoomActionAsFilter {
         return ConvertTo-LoomString -Value $Loom.Value
     }
 
-    Add-LoomAction @Parameters -Name 'bool' -OutputType $boolOutput -ScriptBlock {
+    # these can fail, so they take a default to use instead - including for null. it's lazy, as it's often not needed
+    Add-LoomAction @Parameters -Name 'bool' -OutputType $boolOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([bool]) -Lazy) -ScriptBlock {
         if ($Loom.Value -is [bool]) {
             return $Loom.Value
         }
 
-        if (($Loom.Value -ieq 'true') -or ($Loom.Value -eq 1)) {
-            return $true
+        if ($Loom.Value -is [string]) {
+            $text = $Loom.Value.Trim()
+            if (@('true', '1') -contains $text) {
+                return $true
+            }
+
+            if (@('false', '0') -contains $text) {
+                return $false
+            }
+        }
+        elseif (Test-LoomNumber -Value $Loom.Value) {
+            if ($Loom.Value -eq 1) {
+                return $true
+            }
+
+            if ($Loom.Value -eq 0) {
+                return $false
+            }
         }
 
-        if (($Loom.Value -ieq 'false') -or ($Loom.Value -eq 0)) {
-            return $false
-        }
-
-        throw "Cannot convert value of type '$($Loom.Value.GetType().FullName)' to boolean."
+        return Get-LoomConvertDefault -Loom $Loom -Type 'bool' -Example 'false'
     }
 
-    Add-LoomAction @Parameters -Name 'int' -OutputType $intOutput -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'int' -OutputType $intOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([int]) -Lazy) -ScriptBlock {
         if ($Loom.Value -is [int]) {
             return $Loom.Value
         }
 
-        try {
-            return [int]$Loom.Value
+        # rounded, with halves to even
+        $number = ConvertTo-LoomNumber -Value $Loom.Value
+        if ($null -ne $number) {
+            $number = [math]::Round($number)
+            if (($number -ge [int]::MinValue) -and ($number -le [int]::MaxValue)) {
+                return [int]$number
+            }
         }
-        catch {
-            return 0
-        }
+
+        return Get-LoomConvertDefault -Loom $Loom -Type 'int' -Example '0'
     }
 
-    Add-LoomAction @Parameters -Name 'double' -OutputType $doubleOutput -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'double' -OutputType $doubleOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([double]), ([int]) -Lazy) -ScriptBlock {
         if ($Loom.Value -is [double]) {
             return $Loom.Value
         }
 
-        try {
-            return [double]$Loom.Value
+        $number = ConvertTo-LoomNumber -Value $Loom.Value
+        if ($null -ne $number) {
+            return $number
         }
-        catch {
-            return 0.0
-        }
+
+        return [double](Get-LoomConvertDefault -Loom $Loom -Type 'double' -Example '0')
     }
 
     Add-LoomAction @Parameters -Name 'array' -OutputType $arrayOutput -ScriptBlock {

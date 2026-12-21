@@ -21,16 +21,13 @@ denied.
 Calls add to the list, so they can be chained.
 
 The namespace must already be registered, and an alias can be used in place of its name.
-Rules apply to what
-templates write: a generic "core" action, such as "upper", still works on its value even if the namespace it
-passes the work to, such as "string", isn't approved.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
 $context = New-LoomContext | Approve-LoomNamespace -Namespace 'core', 'var', 'string' -PassThru
-'{{ var:name | upper }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+'{{ var:name | string:upper }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 ```
 
 ## PARAMETERS

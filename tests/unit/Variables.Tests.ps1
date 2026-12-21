@@ -66,7 +66,7 @@ Describe 'Get-LoomVariable' {
             return Get-LoomVariable -Context $Loom.Context -Name 'item'
         }
 
-        Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("item", true) | acme.custom:item) | join(",") }}' -Context $context | Should-BeString -CaseSensitive 'a,b'
+        Invoke-Loom -Template '{{ ["a", "b"] | foreach(each:value | var("item", true) | acme.custom:item) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive 'a,b'
     }
 }
 

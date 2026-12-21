@@ -62,9 +62,9 @@ Describe 'Invoke-LoomAst' {
     It 'uses the default namespace for a stage without one' {
         $ast = @(
             New-TestLiteral 'abc'
-            New-TestResolver -Name 'upper'
+            New-TestResolver -Name 'isnull'
         )
-        Invoke-LoomAst -Ast $ast -Context $context | Should-BeString -CaseSensitive 'ABC'
+        Invoke-LoomAst -Ast $ast -Context $context | Should-BeFalse
     }
 
     It 'evaluates arguments that are pipelines' {

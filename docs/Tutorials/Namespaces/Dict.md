@@ -1,6 +1,6 @@
 # dict
 
-Actions for hashtables and other dictionaries. Alias: `dct`. Actions marked \* also work without a prefix.
+Actions for hashtables and other dictionaries. Alias: `dct`.
 
 The examples use:
 
@@ -31,14 +31,12 @@ Dictionaries are output as compact JSON. Use `[ordered]@{}` to keep the keys' or
 | Action | Description | Example | Result |
 |---|---|---|---|
 | `get(key)` | Value for a key, or `$null` | `var:user | dict:get("email")` | `john@example.com` |
-| `contains(key)`\* | Whether the key exists | `var:user | contains("age")` | `True` |
-| `ccontains(key)`\* | The same, but case must match | `var:user | ccontains("AGE")` | `False` |
-| `length`\* | Number of entries | `var:user | length` | `3` |
-| `isempty`\* | Whether it's empty | `var:user | isempty` | `False` |
-| `keys` | All keys, as an array | `var:user | dict:keys | length` | `3` |
-| `values` | All values, as an array | `var:user | dict:values | length` | `3` |
-
-`get` needs the `dict:` prefix, as the general `get` takes a numeric index.
+| `contains(key)` | Whether the key exists | `var:user | dict:contains("age")` | `True` |
+| `ccontains(key)` | The same, but case must match | `var:user | dict:ccontains("AGE")` | `False` |
+| `length` | Number of entries | `var:user | dict:length` | `3` |
+| `isempty` | Whether it's empty, or `null` | `var:user | dict:isempty` | `False` |
+| `keys` | All keys, as an array | `var:user | dict:keys | array:length` | `3` |
+| `values` | All values, as an array | `var:user | dict:values | array:length` | `3` |
 
 Pair `get` with `default` for optional keys:
 

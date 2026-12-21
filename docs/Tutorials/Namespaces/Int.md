@@ -34,10 +34,10 @@ Dividing by zero throws an error, and so does a result that doesn't fit in an `[
 A function returning an array of numbers. One argument counts from 1; two count from the first to the second:
 
 ```powershell
-'{{ int:range(5) | join(",") }}' | Invoke-Loom
+'{{ int:range(5) | array:join(",") }}' | Invoke-Loom
 # 1,2,3,4,5
 
-'{{ int:range(3, 6) | join(",") }}' | Invoke-Loom
+'{{ int:range(3, 6) | array:join(",") }}' | Invoke-Loom
 # 3,4,5,6
 ```
 

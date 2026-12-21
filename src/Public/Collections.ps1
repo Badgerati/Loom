@@ -369,7 +369,7 @@ first. An action is one of three types:
 - Function: used anywhere and can take arguments. A piped value becomes its first argument, so
   "10 | string:random" is the same as "string:random(10)".
 - Filter: used anywhere and can take arguments. It works on the piped value; when nothing is piped, its first
-  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper". The value's rules can be
+  argument becomes the value, so "string:upper(var:name)" is the same as "var:name | string:upper". The value's rules can be
   set with ValueType.
 
 Actions take no arguments by default. Declare how many they take with MinArguments and MaxArguments, and the rules

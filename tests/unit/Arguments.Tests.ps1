@@ -119,7 +119,7 @@ Describe 'Invoke-LoomArgument' {
             Invoke-LoomArgument -Loom $Loom -Index 0
         }
 
-        Invoke-Loom -Template '{{ "x" | acme.custom:thing(var:name | upper) }}' -Context $context -Variables @{ name = 'john' } | Should-BeString -CaseSensitive 'JOHN'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing(var:name | string:upper) }}' -Context $context -Variables @{ name = 'john' } | Should-BeString -CaseSensitive 'JOHN'
     }
 
     It 'checks the type of a lazy argument' {
@@ -151,7 +151,7 @@ Describe 'Invoke-LoomArgument' {
             Invoke-LoomArgument -Loom $Loom -Index 0
         }
 
-        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | upper) }}' -Context $context | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "x" | acme.custom:thing("a" | string:upper) }}' -Context $context | Should-BeString -CaseSensitive 'A'
     }
 
     It 'returns null for an argument that is not supplied' {
@@ -214,7 +214,7 @@ Describe 'Invoke-LoomArgument' {
             }
 
             Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ "x" | acme.custom:thing(break()) }}b{{ @end }}c' -Context $context | Should-BeString -CaseSensitive 'ac'
-            Invoke-Loom -Template '{{ [1, 2] | foreach("x" | acme.custom:thing(break())) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
+            Invoke-Loom -Template '{{ [1, 2] | foreach("x" | acme.custom:thing(break())) | array:length }}' -Context $context | Should-BeString -CaseSensitive '0'
         }
 
         It 'still breaks when the action catches the stop' {
@@ -226,9 +226,9 @@ Describe 'Invoke-LoomArgument' {
         }
 
         It 'applies to the action with -Loop' {
-            Invoke-Loom -Template '{{ 5 | acme.custom:times(each:index | eq(2) | break(each:index)) | join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1'
-            Invoke-Loom -Template '{{ 4 | acme.custom:times(each:index | eq(2) | continue(each:index)) | join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1,3'
-            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ 3 | acme.custom:times(break()) | length }}b{{ @end }}' -Context $context | Should-BeString -CaseSensitive '0b0b'
+            Invoke-Loom -Template '{{ 5 | acme.custom:times(each:index | eq(2) | break(each:index)) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1'
+            Invoke-Loom -Template '{{ 4 | acme.custom:times(each:index | eq(2) | continue(each:index)) | array:join(",") }}' -Context $context | Should-BeString -CaseSensitive '0,1,3'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}{{ 3 | acme.custom:times(break()) | array:length }}b{{ @end }}' -Context $context | Should-BeString -CaseSensitive '0b0b'
         }
 
         It 'is only in a loop while evaluating with -Loop' {

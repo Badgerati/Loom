@@ -18,7 +18,7 @@ $variables = @{
     owner = @{ email = 'john@example.com' }
 }
 
-'{{ var:name }}: {{ var:tags | join(", ") }} ({{ var:owner | dict:get("email") }})' |
+'{{ var:name }}: {{ var:tags | array:join(", ") }} ({{ var:owner | dict:get("email") }})' |
     Invoke-Loom -Variables $variables
 # John: admin, dev (john@example.com)
 ```
@@ -51,7 +51,7 @@ Reading a variable that doesn't exist throws, so a typo can't go unnoticed. Use 
 | `var:missing | default("x")`, `default(var:missing, "x")` | `x` |
 | `coalesce(var:missing, var:other, "x")` | `x` |
 | `var:missing | default(null)` | `null`, for an optional variable |
-| `var:missing | upper | default("x")` | Throws |
+| `var:missing | string:upper | default("x")` | Throws |
 | `var:missing | isnull` | Throws |
 
 `hasvar` checks whether a variable exists:
@@ -119,7 +119,7 @@ Environment variables are always strings; use [as:int](Namespaces/As.md) and fri
 `var("name")` stores the piped value for later expressions. It outputs nothing, unless you pass `true` as a second argument. On a line of its own, use it with [@void](Statements.md#void), so it leaves no empty line:
 
 ```powershell
-'{{ var:name | split | get(0) | var("firstName") }}Hello, {{ var:firstName }}!' |
+'{{ var:name | string:split | array:get(0) | var("firstName") }}Hello, {{ var:firstName }}!' |
     Invoke-Loom -Variables @{ name = 'John Smith' }
 # Hello, John!
 ```
@@ -131,7 +131,7 @@ Setting a variable never changes the hashtable passed to `-Variables`.
 Each item of a loop, such as `foreach` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
 
 ```powershell
-'{{ var:tags | foreach(each:value | upper | var("tag", true)) | join(", ") }} [{{ hasvar("tag") }}]' |
+'{{ var:tags | foreach(each:value | string:upper | var("tag", true)) | array:join(", ") }} [{{ hasvar("tag") }}]' |
     Invoke-Loom -Variables @{ tags = @('web', 'api') }
 # WEB, API [False]
 ```
