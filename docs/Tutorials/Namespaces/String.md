@@ -42,8 +42,9 @@ These are only in `string`, so they need the `str:` prefix:
 |---|---|---|---|
 | `length` | Number of characters | `var:name | length` | `10` |
 | `isempty` | Whether it's empty | `var:name | isempty` | `False` |
-| `contains(text)` | Contains the text (case-sensitive) | `var:name | contains("Smith")` | `True` |
-| `matches(pattern)` | Matches a regex | `var:name | matches("^J\w+")` | `True` |
+| `contains(text)` | Contains the text, ignoring case | `var:name | contains("Smith")` | `True` |
+| `ccontains(text)` | Contains the text, and case must match | `var:name | ccontains("smith")` | `False` |
+| `matches(pattern)` | Matches a regex (case-sensitive; start it with `(?i)` to ignore case) | `var:name | matches("^J\w+")` | `True` |
 | `get(index)` | The character at an index, as a string; negative counts from the end | `var:name | get(-1)` | `h` |
 
 `get` returns `$null` for an index out of range.

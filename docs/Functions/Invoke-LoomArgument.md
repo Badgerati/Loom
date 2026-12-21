@@ -48,7 +48,7 @@ returns $null, and $Loom.Break is $true.
 
 ### EXAMPLE 1
 ```powershell
-$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomValueType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     if ($Loom.Value) {
@@ -59,7 +59,7 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
 
 ### EXAMPLE 2
 ```powershell
-$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomValueType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     $Loom.Metadata = $Loom.Metadata.Clone()

@@ -1312,6 +1312,22 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'Whole number limits' {
+        It 'gives results up to the limits of an int' {
+            Invoke-Loom -Template '{{ int:add(2147483646, 1) | is:int }}{{ int:subtract(-2147483647, 1) }}' | Should-BeString -CaseSensitive 'True-2147483648'
+        }
+
+        It 'throws for a result that does not fit in an int: <Template>' -ForEach @(
+            @{ Template = '{{ int:add(2147483647, 1) }}'; Message = "The 'int:add' action result is too big for an ``[int``]: 2147483648." }
+            @{ Template = '{{ int:subtract(-2147483648, 1) }}'; Message = "The 'int:subtract' action result is too small for an ``[int``]: -2147483649." }
+            @{ Template = '{{ int:multiply(100000, 100000) }}'; Message = "The 'int:multiply' action result is too big for an ``[int``]: 10000000000." }
+            @{ Template = '{{ int:divide(-2147483648, -1) }}'; Message = "The 'int:divide' action result is too big for an ``[int``]: 2147483648." }
+            @{ Template = '{{ int:negate(-2147483648) }}'; Message = "The 'int:negate' action result is too big for an ``[int``]: 2147483648." }
+        ) {
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
+        }
+    }
+
     Context 'Random numbers' {
         It 'double:random stays at or above min and below max' {
             $context = New-LoomContext
@@ -1323,6 +1339,10 @@ Describe 'Invoke-Loom' {
 
         It 'double:random returns min when min and max are equal' {
             Invoke-Loom -Template '{{ double:random(2.5, 2.5) | eq(2.5) }}' | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'int:random can use the biggest int as its max' {
+            Invoke-Loom -Template '{{ int:random(2147483647, 2147483647) }}|{{ int:random(0, 2147483647) | is:int }}' | Should-BeString -CaseSensitive '2147483647|True'
         }
 
         It 'int:random stays between min and max, inclusive' {
@@ -1406,6 +1426,166 @@ Describe 'Invoke-Loom' {
 
         It 'accepts an int for a double argument' {
             Invoke-Loom -Template '{{ 1.5 | double:add(1) }}|{{ double:range(1, 3) | join(",") }}' | Should-BeString -CaseSensitive '2.5|1,2,3'
+        }
+    }
+
+    Context 'Comparisons' {
+        It 'gives <Expected> for <Template>, and the opposite for ne' -ForEach @(
+            @{ Template = '1 | eq(1)'; Expected = 'True' }
+            @{ Template = '1 | eq(2)'; Expected = 'False' }
+            @{ Template = '1 | eq(1.0)'; Expected = 'True' }
+            @{ Template = 'var:long | eq(5)'; Expected = 'True' }
+            @{ Template = 'var:decimal | eq(var:long)'; Expected = 'True' }
+            @{ Template = '"a" | eq("A")'; Expected = 'True' }
+            @{ Template = 'var:date | eq(var:date)'; Expected = 'True' }
+            @{ Template = 'var:day | eq(1)'; Expected = 'False' }
+            @{ Template = '1 | eq("1")'; Expected = 'False' }
+            @{ Template = '"1" | eq(1)'; Expected = 'False' }
+            @{ Template = 'true | eq("x")'; Expected = 'False' }
+            @{ Template = 'true | eq(1)'; Expected = 'False' }
+            @{ Template = 'null | eq(null)'; Expected = 'True' }
+            @{ Template = '1 | eq(null)'; Expected = 'False' }
+            @{ Template = 'null | eq("")'; Expected = 'False' }
+            @{ Template = '[1, 2] | eq(1)'; Expected = 'False' }
+            @{ Template = '1 | eq([1])'; Expected = 'False' }
+            @{ Template = '[1, 2] | eq([1, 2])'; Expected = 'True' }
+            @{ Template = '[1, 2] | eq([2, 1])'; Expected = 'False' }
+            @{ Template = '[1, 2] | eq([1, 2, 3])'; Expected = 'False' }
+            @{ Template = '[1] | eq([1])'; Expected = 'True' }
+            @{ Template = '[] | eq([])'; Expected = 'True' }
+            @{ Template = '[] | eq(null)'; Expected = 'False' }
+            @{ Template = 'null | eq([])'; Expected = 'False' }
+            @{ Template = '["a"] | eq(["A"])'; Expected = 'True' }
+            @{ Template = '["1"] | eq([1])'; Expected = 'False' }
+            @{ Template = '[[1], [2, 3]] | eq([[1], [2, 3]])'; Expected = 'True' }
+            @{ Template = '[[1], [2, 3]] | eq([[1], [2, 4]])'; Expected = 'False' }
+            @{ Template = 'var:list | eq([1, 2])'; Expected = 'True' }
+            @{ Template = 'var:nulls | eq(var:nulls)'; Expected = 'True' }
+            @{ Template = 'var:intKeys | eq(var:intKeys)'; Expected = 'True' }
+            @{ Template = 'var:caseKeys | eq(var:caseKeys)'; Expected = 'True' }
+        ) {
+            $caseKeys = [System.Collections.Generic.Dictionary[string, object]]::new()
+            $caseKeys['a'] = 1
+            $caseKeys['A'] = 2
+
+            $variables = @{
+                long     = [long]5
+                decimal  = [decimal]5
+                date     = [datetime]'2026-01-02'
+                day      = [System.DayOfWeek]::Monday
+                list     = [System.Collections.Generic.List[int]]@(1, 2)
+                nulls    = @('a', $null)
+                intKeys  = [ordered]@{ [object]5 = 'a'; [object]6 = 'b' }
+                caseKeys = $caseKeys
+            }
+
+            $opposite = if ($Expected -eq 'True') { 'False' } else { 'True' }
+            $notEqual = $Template.Replace('| eq(', '| ne(')
+            Invoke-Loom -Template "{{ $Template }}|{{ $notEqual }}" -Variables $variables | Should-BeString -CaseSensitive "$($Expected)|$($opposite)"
+        }
+
+        # not in the test name above, as Pester expands the angle brackets
+        It 'compares dictionaries by their keys and values: <Name>' -ForEach @(
+            @{ Name = 'the same'; Template = '{{ <a: 1, b: [2]> | eq(<a: 1, b: [2]>) }}'; Expected = 'True' }
+            @{ Name = 'another order'; Template = '{{ <a: 1, b: 2> | eq(<b: 2, a: 1>) }}'; Expected = 'True' }
+            @{ Name = 'another case'; Template = '{{ <a: "x"> | eq(<A: "X">) }}'; Expected = 'True' }
+            @{ Name = 'another value'; Template = '{{ <a: 1> | eq(<a: 2>) }}'; Expected = 'False' }
+            @{ Name = 'another key'; Template = '{{ <a: null> | eq(<b: null>) }}'; Expected = 'False' }
+            @{ Name = 'another length'; Template = '{{ <a: 1> | eq(<a: 1, b: 2>) }}'; Expected = 'False' }
+            @{ Name = 'not a dictionary'; Template = '{{ <a: 1> | eq(1) }}'; Expected = 'False' }
+            @{ Name = 'an array'; Template = '{{ [1] | eq(<a: 1>) }}'; Expected = 'False' }
+        ) {
+            Invoke-Loom -Template $Template | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'gives <Expected> for <Template>, agreeing with eq' -ForEach @(
+            @{ Template = '["a", "b"] | contains("A")'; Expected = 'True' }
+            @{ Template = '["a", "b"] | contains("c")'; Expected = 'False' }
+            @{ Template = '[1, 2] | contains(2)'; Expected = 'True' }
+            @{ Template = '[1, 2] | contains(1.0)'; Expected = 'True' }
+            @{ Template = '[0] | contains(0)'; Expected = 'True' }
+            @{ Template = '[false] | contains(false)'; Expected = 'True' }
+            @{ Template = '[""] | contains("")'; Expected = 'True' }
+            @{ Template = '[1, 2] | contains("1")'; Expected = 'False' }
+            @{ Template = '["1"] | contains(1)'; Expected = 'False' }
+            @{ Template = '[true] | contains("x")'; Expected = 'False' }
+            @{ Template = '[[1], [2]] | contains([1])'; Expected = 'True' }
+            @{ Template = '[[1], [2]] | contains([3])'; Expected = 'False' }
+            @{ Template = '[[1], [2]] | contains(1)'; Expected = 'False' }
+            @{ Template = '[<a: 1>] | contains(<a: 1>)'; Expected = 'True' }
+            @{ Template = '[] | contains(1)'; Expected = 'False' }
+            @{ Template = '[1] | contains(null)'; Expected = 'False' }
+            @{ Template = 'var:nulls | contains(null)'; Expected = 'True' }
+            @{ Template = 'var:nulls | contains("A")'; Expected = 'True' }
+        ) {
+            $list, $item = $Template -split ' \| ', 2
+            $equal = $item.Replace('contains(', 'eq(')
+            $withEq = "$($list) | where(each:value | $($equal)) | length | gt(0)"
+            Invoke-Loom -Template "{{ $Template }}|{{ $withEq }}" -Variables @{ nulls = @('a', $null) } | Should-BeString -CaseSensitive "$($Expected)|$($Expected)"
+        }
+
+        It 'finds text in a string, ignoring case' {
+            Invoke-Loom -Template '{{ "Hello" | contains("hELL") }}|{{ "Hello" | contains("x") }}|{{ "Hello" | contains("") }}' | Should-BeString -CaseSensitive 'True|False|True'
+        }
+
+        It 'matches case with the c versions, and not without: <Name>' -ForEach @(
+            @{ Name = 'eq, strings'; Template = '"a" | ceq("A")'; Same = '"a" | ceq("a")' }
+            @{ Name = 'eq, arrays'; Template = '[["a"]] | ceq([["A"]])'; Same = '[["a"]] | ceq([["a"]])' }
+            @{ Name = 'eq, dictionary keys'; Template = '<a: 1> | ceq(<A: 1>)'; Same = '<a: 1, b: 2> | ceq(<b: 2, a: 1>)' }
+            @{ Name = 'eq, dictionary values'; Template = '[<a: "x">] | ceq([<a: "X">])'; Same = '[<a: "x">] | ceq([<a: "x">])' }
+            @{ Name = 'contains, a string'; Template = '"Hello" | ccontains("hell")'; Same = '"Hello" | ccontains("Hell")' }
+            @{ Name = 'contains, an array'; Template = '["a", "b"] | ccontains("A")'; Same = '["a", "b"] | ccontains("b")' }
+            @{ Name = 'contains, nested arrays'; Template = '[["a"]] | ccontains(["A"])'; Same = '[["a"]] | ccontains(["a"])' }
+            @{ Name = 'contains, a dictionary'; Template = '<Name: 1> | ccontains("name")'; Same = '<Name: 1> | ccontains("Name")' }
+            @{ Name = 'contains, in the string namespace'; Template = '"Hello" | string:ccontains("hell")'; Same = '"Hello" | string:ccontains("Hell")' }
+        ) {
+            $ignored = $Template.Replace('ceq(', 'eq(').Replace('ccontains(', 'contains(')
+            Invoke-Loom -Template "{{ $Template }}|{{ $ignored }}|{{ $Same }}" | Should-BeString -CaseSensitive 'False|True|True'
+        }
+
+        It 'cne is the opposite of ceq' {
+            Invoke-Loom -Template '{{ "a" | cne("A") }}|{{ "a" | cne("a") }}|{{ "a" | ne("A") }}' | Should-BeString -CaseSensitive 'True|False|False'
+        }
+
+        It 'the c versions follow the other rules too' {
+            Invoke-Loom -Template '{{ 1 | ceq(1.0) }}|{{ 1 | ceq("1") }}|{{ null | ceq(null) }}|{{ [1] | ccontains("1") }}|{{ [1] | ccontains(1.0) }}|{{ 5 | ccontains(5) }}' | Should-BeString -CaseSensitive 'True|False|True|False|True|False'
+        }
+
+        It 'throws for comparing values that contain themselves' {
+            $one = [System.Collections.ArrayList]::new()
+            $null = $one.Add($one)
+            $two = [System.Collections.ArrayList]::new()
+            $null = $two.Add($two)
+
+            { Invoke-Loom -Template '{{ var:one | eq(var:two) }}' -Variables @{ one = $one; two = $two } } | Should-Throw -ExceptionMessage 'The value is nested more than 100 levels deep, or contains itself, so it cannot be compared.'
+        }
+
+        It 'orders <Name>' -ForEach @(
+            @{ Name = 'numbers'; Low = '1'; High = '2' }
+            @{ Name = 'different kinds of number'; Low = '2'; High = '2.5' }
+            @{ Name = 'numbers from variables'; Low = 'var:long'; High = 'var:decimal' }
+            @{ Name = 'strings'; Low = '"a"'; High = '"B"' }
+            @{ Name = 'dates'; Low = 'var:old'; High = 'var:new' }
+            @{ Name = 'bools'; Low = 'false'; High = 'true' }
+        ) {
+            $variables = @{ long = [long]5; decimal = [decimal]5.5; old = [datetime]'2026-01-01'; new = [datetime]'2026-01-02' }
+            $template = '{{ LOW | lt(HIGH) }}{{ LOW | gt(HIGH) }}{{ LOW | le(LOW) }}{{ LOW | ge(HIGH) }}{{ LOW | between(LOW, HIGH) }}{{ HIGH | between(LOW, LOW) }}'
+            Invoke-Loom -Template $template.Replace('LOW', $Low).Replace('HIGH', $High) -Variables $variables | Should-BeString -CaseSensitive 'TrueFalseTrueFalseTrueFalse'
+        }
+
+        It '<_> throws for values without an order, or of different types' -ForEach @('gt', 'lt', 'ge', 'le', 'between') {
+            $more = if ($_ -eq 'between') { ', 1' } else { '' }
+
+            { Invoke-Loom -Template "{{ [1, 2] | $($_)(1$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action value must be ``[comparable``], but got ``[array``]."
+            { Invoke-Loom -Template "{{ <a: 1> | $($_)(1$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action value must be ``[comparable``], but got ``[dict``]."
+            { Invoke-Loom -Template "{{ null | $($_)(1$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action value can't be null."
+            { Invoke-Loom -Template "{{ 1 | $($_)([1]$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action argument 1 must be ``[comparable``], but got ``[array``]."
+            { Invoke-Loom -Template "{{ 1 | $($_)(null$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action argument 1 can't be null."
+            { Invoke-Loom -Template "{{ '10' | $($_)(9$more) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action can't compare ``[string``] with ``[int``]."
+        }
+
+        It 'between checks both of its arguments' {
+            { Invoke-Loom -Template '{{ 5 | between(1, "9") }}' } | Should-Throw -ExceptionMessage "The 'core:between' action can't compare ``[int``] with ``[string``]."
         }
     }
 

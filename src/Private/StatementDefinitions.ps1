@@ -41,8 +41,8 @@ function Assert-LoomStatementArgumentType {
         $ArgumentType
     )
 
-    if (($null -ne $ArgumentType) -and !(Test-LoomArgumentTypeEntry -ArgumentType $ArgumentType)) {
-        throw 'ArgumentType was not created with New-LoomArgumentType.'
+    if ($null -ne $ArgumentType) {
+        Assert-LoomTypeRuleKind -Rule $ArgumentType -Kind Argument -Name 'ArgumentType'
     }
 }
 
@@ -395,7 +395,7 @@ function Get-LoomStatementArgument {
         return $null
     }
 
-    Assert-LoomArgumentValue -ArgumentType $ArgumentType -Value $value -Description $Description
+    Assert-LoomTypeRule -Rule $ArgumentType -Value $value -Description $Description
     return , $value
 }
 

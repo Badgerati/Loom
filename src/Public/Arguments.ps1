@@ -57,21 +57,102 @@ function New-LoomArgumentType {
         $Lazy
     )
 
-    $argumentType = @{
-        IsLoomArgumentType = $true
-        Type               = $Type
-        AllowNull          = $AllowNull.IsPresent
-        Lazy               = $Lazy.IsPresent
-        HasDefault         = $PSBoundParameters.ContainsKey('Default')
-        Default            = $Default
-    }
+    return New-LoomTypeRule @PSBoundParameters -Kind Argument
+}
 
-    # the default has to follow the same rules as a supplied value
-    if ($argumentType.HasDefault) {
-        Assert-LoomArgumentValue -ArgumentType $argumentType -Value $Default -Description 'The default value'
-    }
+<#
+.SYNOPSIS
+Creates the rules for the value of a Loom filter.
 
-    return $argumentType
+.DESCRIPTION
+Creates the rules for the value a Filter action works on, for Register-LoomAction's ValueType parameter: its types, whether
+it can be null, and its default. A value that breaks them throws an error before the action runs.
+
+By default, the value can be any type, but not null.
+
+.PARAMETER Type
+The types the value can be. A value of any one of them is accepted. When omitted, any type is accepted. Array types
+([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or dictionaries.
+
+.PARAMETER Default
+The value used when there's no value at all: nothing is piped in, and there are no arguments. It must match Type, and
+can be $null only with AllowNull.
+
+.PARAMETER AllowNull
+When supplied, the value can be $null.
+
+.EXAMPLE
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -ValueType (
+    New-LoomValueType -Type ([string]) -Default 'World'
+) -ScriptBlock {
+    "Hello, $($Loom.Value)!"
+}
+
+.EXAMPLE
+New-LoomValueType -Type ([double]), ([int]) -AllowNull
+#>
+function New-LoomValueType {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter()]
+        [ValidateNotNull()]
+        [type[]]
+        $Type = @(),
+
+        [Parameter()]
+        [object]
+        $Default,
+
+        [switch]
+        $AllowNull
+    )
+
+    return New-LoomTypeRule @PSBoundParameters -Kind Value
+}
+
+<#
+.SYNOPSIS
+Creates the rules for the output of a Loom action.
+
+.DESCRIPTION
+Creates the rules for what an action outputs, for Register-LoomAction's OutputType parameter: its types, and whether it can
+be null. Output that breaks them throws an error, and is never converted. Use it to catch mistakes in an action, such as
+one that outputs a number as a string, or an array that PowerShell has unrolled.
+
+By default, the output can be any type, but not null.
+
+.PARAMETER Type
+The types the output can be. Output of any one of them is accepted. When omitted, any type is accepted. Array types
+([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or dictionaries.
+
+.PARAMETER AllowNull
+When supplied, the output can be $null, or nothing at all.
+
+.EXAMPLE
+$context | Get-LoomNamespace -Collection 'acme' -Name 'text' | Register-LoomAction -Name 'words' -Type Filter -OutputType (
+    New-LoomOutputType -Type ([array])
+) -ScriptBlock {
+    return , @($Loom.Value -split '\s+')
+}
+
+.EXAMPLE
+New-LoomOutputType -Type ([string]) -AllowNull
+#>
+function New-LoomOutputType {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter()]
+        [ValidateNotNull()]
+        [type[]]
+        $Type = @(),
+
+        [switch]
+        $AllowNull
+    )
+
+    return New-LoomTypeRule @PSBoundParameters -Kind Output
 }
 
 <#
@@ -119,7 +200,7 @@ are removed once it's evaluated, while variables that already exist are still up
 argument once per item.
 
 .EXAMPLE
-$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomArgumentType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomValueType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     if ($Loom.Value) {
@@ -128,7 +209,7 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAct
 }
 
 .EXAMPLE
-$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomValueType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     $Loom.Metadata = $Loom.Metadata.Clone()
@@ -317,7 +398,7 @@ function Invoke-LoomArgument {
         $description = "The '$($Loom.Statement)' argument on line $($Loom.Node.Line)"
     }
 
-    Assert-LoomArgumentValue -ArgumentType $argumentType -Value $value -Description $description
+    Assert-LoomTypeRule -Rule $argumentType -Value $value -Description $description
 
     return , $value
 }

@@ -22,6 +22,9 @@ function Register-LoomActionCoreFunction {
 
     $Parameters.Type = 'Function'
 
+    $dictOutput = New-LoomOutputType -Type ([System.Collections.IDictionary])
+    $boolOutput = New-LoomOutputType -Type ([bool])
+
     # ends the template with the message as an error - use it in a lazy argument, such as ternary's, so it only runs
     # when that branch is taken
     Add-LoomAction @Parameters -Name 'throw' -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
@@ -53,7 +56,7 @@ function Register-LoomActionCoreFunction {
 
     # a dictionary of every variable the template can see, or of only the named ones. reading variables here must follow
     # the access rules for "var", as "var:name" does
-    Add-LoomAction @Parameters -Name 'vars' -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'vars' -OutputType $dictOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([array])) -ScriptBlock {
         # when all of "var" is blocked, say so, rather than returning nothing
         if (!(Test-LoomNamespaceAccess -Context $Loom.Context -Namespace 'var')) {
             throw "Access to 'var:*' is not allowed."
@@ -87,7 +90,7 @@ function Register-LoomActionCoreFunction {
     }
 
     # does a variable exist? one set to null does
-    Add-LoomAction @Parameters -Name 'hasvar' -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'hasvar' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
         $name = $Loom.Arguments[0]
         Assert-LoomVariableName -Name $name
         Assert-LoomAccess -Context $Loom.Context -Namespace 'var' -Name $name
@@ -104,6 +107,10 @@ function Register-LoomActionCoreFilter {
     )
 
     $Parameters.Type = 'Filter'
+
+    $boolOutput = New-LoomOutputType -Type ([bool])
+    $arrayOutput = New-LoomOutputType -Type ([array])
+    $intOutput = New-LoomOutputType -Type ([int])
 
     # the generic filters pass any argument on, for the matching namespace's action to check
     $anyArgument = New-LoomArgumentType -AllowNull
@@ -152,7 +159,7 @@ function Register-LoomActionCoreFilter {
         return $null
     }
 
-    Add-LoomAction @Parameters -Name 'ternary' -ValueType (New-LoomArgumentType -Type ([bool]) -AllowNull) -MinArguments 2 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'ternary' -ValueType (New-LoomValueType -Type ([bool]) -AllowNull) -MinArguments 2 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
         # true case
         if ($Loom.Value) {
             return Invoke-LoomArgument -Loom $Loom -Index 0
@@ -168,7 +175,7 @@ function Register-LoomActionCoreFilter {
         return , $Loom.Value
     }
 
-    Add-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
         if ($null -eq $Loom.Value) {
             return $true
         }
@@ -185,11 +192,11 @@ function Register-LoomActionCoreFilter {
         return $false
     }
 
-    Add-LoomAction @Parameters -Name 'isnull' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'isnull' -OutputType $boolOutput -ScriptBlock {
         return ($null -eq $Loom.Value)
     }
 
-    Add-LoomAction @Parameters -Name 'foreach' -ValueType (New-LoomArgumentType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'foreach' -OutputType $arrayOutput -ValueType (New-LoomValueType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
@@ -214,7 +221,7 @@ function Register-LoomActionCoreFilter {
         return , $results.ToArray()
     }
 
-    Add-LoomAction @Parameters -Name 'where' -ValueType (New-LoomArgumentType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'where' -OutputType $arrayOutput -ValueType (New-LoomValueType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyArgument -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()
 
@@ -240,7 +247,7 @@ function Register-LoomActionCoreFilter {
         return , $results.ToArray()
     }
 
-    Add-LoomAction @Parameters -Name 'and' -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'and' -OutputType $boolOutput -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
         # check value first, as left-hand operand
         if (!([bool]$Loom.Value)) {
             return $false
@@ -257,7 +264,7 @@ function Register-LoomActionCoreFilter {
         return $true
     }
 
-    Add-LoomAction @Parameters -Name 'or' -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'or' -OutputType $boolOutput -MaxArguments ([int]::MaxValue) -ArgumentType $lazyArgument -ScriptBlock {
         # check value first, as left-hand operand
         if ([bool]$Loom.Value) {
             return $true
@@ -278,7 +285,7 @@ function Register-LoomActionCoreFilter {
     # arguments are lazy: for a dictionary literal, only the matching case's value is evaluated, and the default only
     # when nothing matches. any other dictionary, such as var:cases, is evaluated as a whole first
     # (a single-stage AST may be one hashtable rather than an array, so it's wrapped in @() before indexing stages)
-    Add-LoomAction @Parameters -Name 'switch' -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -MinArguments 1 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'switch' -ValueType (New-LoomValueType -Type ([string]) -AllowNull) -MinArguments 1 -MaxArguments 2 -ArgumentType $lazyArgument -ScriptBlock {
         # the argument's pipeline stages - a single stage may not be in an array
         $stages = @($Loom.Arguments[0].Ast)
 
@@ -322,7 +329,7 @@ function Register-LoomActionCoreFilter {
     }
 
     # ends the template with the message as an error, unless the value is true - and outputs nothing when it is
-    Add-LoomAction @Parameters -Name 'assert' -ValueType (New-LoomArgumentType -Type ([bool]) -AllowNull) -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'assert' -ValueType (New-LoomValueType -Type ([bool]) -AllowNull) -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
         if ($Loom.Value -ne $true) {
             Invoke-LoomThrow -Message $Loom.Arguments[0]
         }
@@ -330,37 +337,61 @@ function Register-LoomActionCoreFilter {
         return $null
     }
 
-    Add-LoomAction @Parameters -Name 'not' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'not' -OutputType $boolOutput -ScriptBlock {
         # we only need to check the value, as the single operand
         return !([bool]$Loom.Value)
     }
 
-    #TODO: ValueType of System.IComparable ?
-    Add-LoomAction @Parameters -Name 'eq' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
-        return $Loom.Value -eq $Loom.Arguments[0]
+    # equal works on any values, and never converts them
+    Add-LoomAction @Parameters -Name 'eq' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return Test-LoomEqual -Left $Loom.Value -Right $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'ne' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
-        return $Loom.Value -ne $Loom.Arguments[0]
+    Add-LoomAction @Parameters -Name 'ne' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return !(Test-LoomEqual -Left $Loom.Value -Right $Loom.Arguments[0])
     }
 
-    Add-LoomAction @Parameters -Name 'gt' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    # the same, but case matters - in strings and dictionary keys, at any depth
+    Add-LoomAction @Parameters -Name 'ceq' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return Test-LoomEqual -Left $Loom.Value -Right $Loom.Arguments[0] -CaseSensitive
+    }
+
+    Add-LoomAction @Parameters -Name 'cne' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        return !(Test-LoomEqual -Left $Loom.Value -Right $Loom.Arguments[0] -CaseSensitive)
+    }
+
+    # the rest only work on values that have an order, of the same kind - which arrays, dictionaries and null don't
+    $comparable = @{
+        ValueType    = (New-LoomValueType -Type ([System.IComparable]))
+        ArgumentType = (New-LoomArgumentType -Type ([System.IComparable]))
+        OutputType   = $boolOutput
+    }
+
+    Add-LoomAction @Parameters @comparable -Name 'gt' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
         return $Loom.Value -gt $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'lt' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters @comparable -Name 'lt' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
         return $Loom.Value -lt $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'ge' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters @comparable -Name 'ge' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
         return $Loom.Value -ge $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'le' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters @comparable -Name 'le' -MinArguments 1 -MaxArguments 1 -ScriptBlock {
+        Assert-LoomComparable -Left $Loom.Value -Right $Loom.Arguments[0] -ActionName $Loom.Action
         return $Loom.Value -le $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'between' -MinArguments 2 -MaxArguments 2 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters @comparable -Name 'between' -MinArguments 2 -MaxArguments 2 -ScriptBlock {
+        foreach ($argument in $Loom.Arguments) {
+            Assert-LoomComparable -Left $Loom.Value -Right $argument -ActionName $Loom.Action
+        }
+
         return ($Loom.Value -ge $Loom.Arguments[0]) -and ($Loom.Value -le $Loom.Arguments[1])
     }
 
@@ -380,12 +411,17 @@ function Register-LoomActionCoreFilter {
         return Resolve-LoomActionByType -Name 'join' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
     }
 
-    Add-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'contains' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
         $result = Resolve-LoomActionByType -Name 'contains' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         return (($result -is [bool]) -and $result)
     }
 
-    Add-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'ccontains' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
+        $result = Resolve-LoomActionByType -Name 'ccontains' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
+        return (($result -is [bool]) -and $result)
+    }
+
+    Add-LoomAction @Parameters -Name 'matches' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType $anyArgument -ScriptBlock {
         $result = Resolve-LoomActionByType -Name 'matches' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context
         return (($result -is [bool]) -and $result)
     }
@@ -398,7 +434,7 @@ function Register-LoomActionCoreFilter {
         return Resolve-LoomActionByType -Name 'lower' -Value $Loom.Value -Context $Loom.Context
     }
 
-    Add-LoomAction @Parameters -Name 'length' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'length' -OutputType $intOutput -ScriptBlock {
         $result = Resolve-LoomActionByType -Name 'length' -Value $Loom.Value -Context $Loom.Context
         if ($result -is [int]) {
             return $result

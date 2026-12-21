@@ -195,6 +195,29 @@ function Assert-LoomArrayType {
     }
 }
 
+function ConvertTo-LoomInt {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    # PowerShell turns whole number maths that overflows into a double, so check it still fits before converting it back
+    if ($Value -gt [int]::MaxValue) {
+        throw "The '$($ActionName)' action result is too big for an [int]: $($Value)."
+    }
+
+    if ($Value -lt [int]::MinValue) {
+        throw "The '$($ActionName)' action result is too small for an [int]: $($Value)."
+    }
+
+    return [int]$Value
+}
+
 function Assert-LoomSizeLimit {
     param(
         [Parameter(Mandatory = $true)]

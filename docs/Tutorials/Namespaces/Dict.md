@@ -32,6 +32,7 @@ Dictionaries are output as compact JSON. Use `[ordered]@{}` to keep the keys' or
 |---|---|---|---|
 | `get(key)` | Value for a key, or `$null` | `var:user | dict:get("email")` | `john@example.com` |
 | `contains(key)`\* | Whether the key exists | `var:user | contains("age")` | `True` |
+| `ccontains(key)`\* | The same, but case must match | `var:user | ccontains("AGE")` | `False` |
 | `length`\* | Number of entries | `var:user | length` | `3` |
 | `isempty`\* | Whether it's empty | `var:user | isempty` | `False` |
 | `keys` | All keys, as an array | `var:user | dict:keys | length` | `3` |

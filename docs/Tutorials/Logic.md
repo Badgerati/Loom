@@ -12,6 +12,7 @@ $variables = @{ count = 7; env = 'prod'; flag = $true; empty = '' }
 |---|---|---|---|
 | `eq(x)` | Equal | `var:count | eq(7)` | `True` |
 | `ne(x)` | Not equal | `var:count | ne(7)` | `False` |
+| `ceq(x)`, `cne(x)` | The same as `eq` and `ne`, but case must match | `var:env | ceq("PROD")` | `False` |
 | `gt(x)` | Greater than | `var:count | gt(5)` | `True` |
 | `ge(x)` | Greater than or equal | `var:count | ge(7)` | `True` |
 | `lt(x)` | Less than | `var:count | lt(5)` | `False` |
@@ -19,7 +20,24 @@ $variables = @{ count = 7; env = 'prod'; flag = $true; empty = '' }
 | `between(low, high)` | Between, inclusive | `var:count | between(1, 10)` | `True` |
 
 !!! note
-    String comparisons ignore case, so `var:env | eq("PROD")` is `True`.
+    String comparisons ignore case, so `var:env | eq("PROD")` is `True`. Use `ceq` or `cne` when case matters, including for strings and keys inside arrays and dictionaries.
+
+Values are never converted, but different kinds of number can be compared, so `1 | eq(1.0)` is `True`.
+
+- `eq` and `ne` work on anything. Values of different types aren't equal, so convert them first with [as](Namespaces/As.md). Environment variables are always strings: `env:PORT | as:int | eq(8080)`.
+- Arrays are equal when they have equal items in the same order, and dictionaries when they have the same keys and values, in any order.
+- The others need two values of the same type that have an order, such as numbers, strings or dates. Anything else throws an error, including `null`:
+
+```powershell
+'{{ [1, 2] | eq([1, 2]) }}, {{ [1, 2] | eq(1) }}' | Invoke-Loom
+# True, False
+
+'{{ "10" | gt(9) }}' | Invoke-Loom
+# The 'core:gt' action can't compare [string] with [int].
+
+'{{ [1, 2] | gt(1) }}' | Invoke-Loom
+# The 'core:gt' action value must be [comparable], but got [array].
+```
 
 ## And, Or, Not
 

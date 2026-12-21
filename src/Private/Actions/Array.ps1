@@ -20,9 +20,14 @@ function Register-LoomActionArrayFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = (New-LoomArgumentType -Type ([array]))
+    $Parameters.ValueType = (New-LoomValueType -Type ([array]))
 
-    Add-LoomAction @Parameters -Name 'upper' -ScriptBlock {
+    $arrayOutput = New-LoomOutputType -Type ([array])
+    $boolOutput = New-LoomOutputType -Type ([bool])
+    $stringOutput = New-LoomOutputType -Type ([string])
+    $intOutput = New-LoomOutputType -Type ([int])
+
+    Add-LoomAction @Parameters -Name 'upper' -OutputType $arrayOutput -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
             , (Resolve-LoomActionByType -Name 'upper' -Value $item -Context $Loom.Context)
         }
@@ -30,7 +35,7 @@ function Register-LoomActionArrayFilter {
         return , @($results)
     }
 
-    Add-LoomAction @Parameters -Name 'lower' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'lower' -OutputType $arrayOutput -ScriptBlock {
         $results = foreach ($item in $Loom.Value) {
             , (Resolve-LoomActionByType -Name 'lower' -Value $item -Context $Loom.Context)
         }
@@ -38,29 +43,35 @@ function Register-LoomActionArrayFilter {
         return , @($results)
     }
 
-    Add-LoomAction @Parameters -Name 'contains' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'contains' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -AllowNull
     ) -ScriptBlock {
-        return $Loom.Value -ccontains $Loom.Arguments[0]
+        return Test-LoomArrayItem -Items $Loom.Value -Value $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'matches' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'ccontains' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -AllowNull
+    ) -ScriptBlock {
+        return Test-LoomArrayItem -Items $Loom.Value -Value $Loom.Arguments[0] -CaseSensitive
+    }
+
+    Add-LoomAction @Parameters -Name 'matches' -OutputType $boolOutput -MinArguments 1 -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([string])
     ) -ScriptBlock {
         return Test-LoomRegexMatch -Value @($Loom.Value) -Pattern $Loom.Arguments[0] -Context $Loom.Context -ActionName 'array:matches'
     }
 
-    Add-LoomAction @Parameters -Name 'join' -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'join' -OutputType $stringOutput -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([string]) -Default ' '
     ) -ScriptBlock {
         return ($Loom.Value | ForEach-Object { ConvertTo-LoomString -Value $_ }) -join $Loom.Arguments[0]
     }
 
-    Add-LoomAction @Parameters -Name 'length' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'length' -OutputType $intOutput -ScriptBlock {
         return $Loom.Value.Count
     }
 
-    Add-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
         return ($Loom.Value.Count -eq 0)
     }
 

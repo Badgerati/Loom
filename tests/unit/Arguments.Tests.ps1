@@ -67,6 +67,48 @@ Describe 'New-LoomArgumentType' {
     }
 }
 
+Describe 'New-LoomValueType' {
+    It 'allows any type, not null, with no default, by default' {
+        $valueType = New-LoomValueType
+        $valueType.Type.Length | Should-Be 0
+        $valueType.AllowNull | Should-BeFalse
+        $valueType.HasDefault | Should-BeFalse
+    }
+
+    It 'sets the types, null, and default' {
+        $valueType = New-LoomValueType -Type ([int]), ([double]) -AllowNull -Default $null
+        Should-BeCollection -Actual $valueType.Type -Expected @([int], [double])
+        $valueType.AllowNull | Should-BeTrue
+        $valueType.HasDefault | Should-BeTrue
+    }
+
+    It 'throws for a default of the wrong type' {
+        { New-LoomValueType -Type ([int]) -Default 'a' } | Should-Throw -ExceptionMessage 'The default value must be `[int`], but got `[string`].'
+    }
+
+    It 'has no Lazy option' {
+        (Get-Command New-LoomValueType).Parameters.ContainsKey('Lazy') | Should-BeFalse
+    }
+}
+
+Describe 'New-LoomOutputType' {
+    It 'allows any type, not null, by default' {
+        $outputType = New-LoomOutputType
+        $outputType.Type.Length | Should-Be 0
+        $outputType.AllowNull | Should-BeFalse
+    }
+
+    It 'sets the types and null' {
+        $outputType = New-LoomOutputType -Type ([int]), ([double]) -AllowNull
+        Should-BeCollection -Actual $outputType.Type -Expected @([int], [double])
+        $outputType.AllowNull | Should-BeTrue
+    }
+
+    It 'has no <_> option' -ForEach @('Default', 'Lazy') {
+        (Get-Command New-LoomOutputType).Parameters.ContainsKey($_) | Should-BeFalse
+    }
+}
+
 Describe 'Invoke-LoomArgument' {
     BeforeEach {
         $context = New-TestContext 'custom'

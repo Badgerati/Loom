@@ -46,7 +46,7 @@ $config = $context | Get-LoomNamespace -Collection 'acme' -Name 'config'
 Add actions with [Register-LoomAction](../Functions/Register-LoomAction.md). The script block reads `$Loom`, and its output is the result. For a filter, the piped value is `$Loom.Value`:
 
 ```powershell
-$text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+$text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock {
     $chars = $Loom.Value.ToCharArray()
     [array]::Reverse($chars)
     -join $chars
@@ -56,14 +56,14 @@ $text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomArg
 # nhoJ
 ```
 
-`-ValueType` is optional. It takes the same rules as an argument, from [New-LoomArgumentType](../Functions/New-LoomArgumentType.md) (see [Arguments](#arguments)): a value of another type, or `$null` without `-AllowNull`, throws an error. A `-Default` is used when there's no value at all (nothing piped, and no arguments).
+`-ValueType` is optional, and sets the rules for the value with [New-LoomValueType](../Functions/New-LoomValueType.md). A value that isn't one of its `-Type`s, or is `$null` without `-AllowNull`, throws an error. A `-Default` is used when there's no value at all (nothing piped, and no arguments).
 
 ## Arguments
 
 Actions take no arguments unless you declare them. `-MinArguments` and `-MaxArguments` set how many (use `[int]::MaxValue` for no limit), and `-ArgumentType` sets the rules for each one, created with [New-LoomArgumentType](../Functions/New-LoomArgumentType.md). Loom checks the count, evaluates each argument, and checks its type before the script block runs, so `$Loom.Arguments` holds the values:
 
 ```powershell
-$text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([int])
 ) -ScriptBlock {
     $Loom.Value.PadLeft($Loom.Arguments[0])
@@ -107,7 +107,7 @@ $text | Register-LoomAction -Name 'lorem' -Type Function -MaxArguments 1 -Argume
 A `-Lazy` argument isn't evaluated until the action asks for it with [Invoke-LoomArgument](../Functions/Invoke-LoomArgument.md), so it can be skipped, or evaluated more than once, such as for each item in a loop. Its rules are still checked:
 
 ```powershell
-$text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Lazy
 ) -ScriptBlock {
     if ($Loom.Value.Length -gt 0) {
@@ -132,7 +132,7 @@ To write a loop:
 - Pass `-Loop`, so `break` and `continue` apply to your action, and each pass counts towards the [loop limit](Statements.md#loop-limit). Check `$Loom.Break` and `$Loom.Continue` before using the result.
 
 ```powershell
-$count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomArgumentType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomValueType -Type ([int])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
 ) -ScriptBlock {
     $Loom.Metadata = $Loom.Metadata.Clone()
@@ -241,13 +241,28 @@ $v2 | Get-LoomNamespace -Collection 'loomv2' -Name 'string' | Register-LoomActio
 PowerShell unrolls collections on return, so a one-item array would arrive as just the item. Use the comma operator:
 
 ```powershell
-$text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+$text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock {
     return , @($Loom.Value -split '\s+')
 }
 
 '{{ "hello" | acme.text:words | length }}' | Invoke-Loom -Context $context
 # 1
 ```
+
+## Output Types
+
+`-OutputType` sets the rules for what any type of action outputs, with [New-LoomOutputType](../Functions/New-LoomOutputType.md). It takes one or more `-Type`s, and `-AllowNull`. Output that breaks them throws an error, and is never converted, so a mistake in an action is caught where it happens:
+
+```powershell
+$count | Register-LoomAction -Name 'letters' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -OutputType (New-LoomOutputType -Type ([int])) -ScriptBlock {
+    "$($Loom.Value.Length)"
+}
+
+'{{ "hello" | acme.count:letters }}' | Invoke-Loom -Context $context
+# The 'acme.count:letters' action output must be [int], but got [string].
+```
+
+It also catches an array that was unrolled, or extra output from the script block. Without it, an action can output anything, including `$null`.
 
 ## $Loom
 
@@ -268,5 +283,5 @@ $text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomArgum
 
 - 🚦 To work on whole sections of a template, add a [custom statement](Custom-Statements.md) instead.
 - 💬 Throw errors that name your action; Loom passes them on as they are.
-- ✅ Declare argument types with `-ArgumentType`, rather than checking them in the script block.
+- ✅ Declare types with `-ValueType`, `-ArgumentType` and `-OutputType`, rather than checking them in the script block.
 - 🔒 Limit which collections a template can use with [access rules](Security.md#collections).

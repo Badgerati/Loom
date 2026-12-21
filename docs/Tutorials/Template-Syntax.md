@@ -223,7 +223,7 @@ There are three kinds of action:
 | `as` | | [Converting types](Namespaces/As.md) |
 | `is` | | [Checking types](Namespaces/Is.md) |
 
-The general actions `upper`, `lower`, `trim`, `length`, `split`, `join`, `contains`, `matches`, `get` and `isempty` pick the right namespace for the value's type. So `upper` works on a string or an array of strings.
+The general actions `upper`, `lower`, `trim`, `length`, `split`, `join`, `contains`, `ccontains`, `matches`, `get` and `isempty` pick the right namespace for the value's type. So `upper` works on a string or an array of strings.
 
 ### Collections
 
