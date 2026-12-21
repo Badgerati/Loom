@@ -128,7 +128,7 @@ Setting a variable never changes the hashtable passed to `-Variables`.
 
 ## Scopes
 
-Each item of a loop, such as `foreach` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
+Each item of a loop, such as `foreach`, `for` or `where`, gets its own scope. A variable created inside the loop only exists for that item, so it's gone once the loop ends:
 
 ```powershell
 '{{ var:tags | foreach(each:value | string:upper | var("tag", true)) | array:join(", ") }} [{{ hasvar("tag") }}]' |

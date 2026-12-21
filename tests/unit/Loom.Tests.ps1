@@ -2527,6 +2527,50 @@ Describe 'Invoke-Loom' {
         }
     }
 
+    Context 'For action' {
+        BeforeAll {
+            $variables = @{ users = @('ann', 'bob'); sizes = @('S', 'M'); colours = @('red', 'blue'); user = 'outer' }
+        }
+
+        It 'gives <Expected> for <Template>' -ForEach @(
+            @{ Template = 'var:users | for("user", var:user | string:upper) | array:join(",")'; Expected = 'ANN,BOB' }
+            @{ Template = 'for(var:users, "u", var:u) | array:join(",")'; Expected = 'ann,bob' }
+            @{ Template = 'var:users | for("name", each:index | as:string | string:append(each:value)) | array:join(",")'; Expected = '0ann,1bob' }
+            @{ Template = '[] | for("n", var:n) | array:length'; Expected = '0' }
+
+            # a nested loop can read the outer item
+            @{ Template = 'var:sizes | for("size", var:colours | for("colour", var:colour | string:append(var:size)) | array:join(",")) | array:join(";")'; Expected = 'redS,blueS;redM,blueM' }
+            @{ Template = 'var:sizes | for("size", var:colours | foreach(each:value | string:append(var:size)) | array:join(",")) | array:join(";")'; Expected = 'redS,blueS;redM,blueM' }
+
+            @{ Template = '[1, 2, 3] | for("n", var:n | eq(2) | break(var:n)) | array:join(",")'; Expected = '1' }
+            @{ Template = '[1, 2, 3] | for("n", var:n | eq(2) | continue(var:n)) | array:join(",")'; Expected = '1,3' }
+        ) {
+            Invoke-Loom -Template "{{ $Template }}" -Variables $variables | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'hides an outer variable with the same name, without changing it' {
+            Invoke-Loom -Template '{{ var:users | for("user", var:user) | array:join(",") }}|{{ var:user }}' -Variables $variables | Should-BeString -CaseSensitive 'ann,bob|outer'
+            Invoke-Loom -Template '{{ @for x in [1, 2] }}{{ [5] | for("x", var:x) | array:get(0) }}{{ var:x }} {{ @end }}' | Should-BeString -CaseSensitive '51 52 '
+        }
+
+        It 'removes the variables of each pass' {
+            Invoke-Loom -Template '{{ [1] | for("n", "x" | var("made", true)) | array:length }}{{ hasvar("n") }}{{ hasvar("made") }}' | Should-BeString -CaseSensitive '1falsefalse'
+        }
+
+        It 'throws for <Template>' -ForEach @(
+            @{ Template = '[1] | for("bad-name", 1)'; Message = 'Invalid variable name: ''bad-name''. Names can only have letters, digits and ''_''.' }
+            @{ Template = '[1] | for(5, 1)'; Message = 'The ''core:for'' action argument 1 must be `[string`], but got `[int`].' }
+            @{ Template = '[1] | for("n")'; Message = 'The ''core:for'' action requires exactly 2 arguments, but got 1.' }
+            @{ Template = '"x" | for("n", 1)'; Message = 'The ''core:for'' action value must be `[array`], but got `[string`].' }
+        ) {
+            { Invoke-Loom -Template "{{ $Template }}" } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'counts each pass towards MaxIterations' {
+            { Invoke-Loom -Template '{{ int:range(20) | for("n", 1) }}' -MaxIterations 10 } | Should-Throw -ExceptionMessage 'The template ran more than 10 loop iterations (MaxIterations).'
+        }
+    }
+
     Context 'Break and continue actions' {
         It 'ends or moves on a foreach or where action: <Template>' -ForEach @(
             @{ Template = '{{ var:nums | foreach(each:value | gt(5) | ternary(break(), each:value)) | array:join(",") }}'; Expected = '1,4' }

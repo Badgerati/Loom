@@ -160,6 +160,8 @@ $count | Register-LoomAction -Name 'times' -Type Filter -ValueType (New-LoomValu
 # 0, 1
 ```
 
+To give each item a variable of its own, as `for` does, pass it with `-Variables @{ $name = $item }` instead of `-NewScope`.
+
 Without `-Loop`, they apply to the loop around your action instead. Your own actions can do the same as `break` and `continue`, with [Exit-LoomLoop](../Functions/Exit-LoomLoop.md) and [Step-LoomLoop](../Functions/Step-LoomLoop.md).
 
 ## Variables

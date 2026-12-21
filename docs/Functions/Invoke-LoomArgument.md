@@ -7,19 +7,19 @@ Evaluates an argument inside a Loom action or statement.
 
 ### Index (Default)
 ```powershell
-Invoke-LoomArgument -Loom <Hashtable> -Index <Int32> [-Loop] [-NewScope]
+Invoke-LoomArgument -Loom <Hashtable> -Index <Int32> [-Loop] [-NewScope] [-Variables <IDictionary>]
  [<CommonParameters>]
 ```
 
 ### Branch
 ```powershell
-Invoke-LoomArgument -Loom <Hashtable> -Branch <Object> [-NewScope]
+Invoke-LoomArgument -Loom <Hashtable> -Branch <Object> [-NewScope] [-Variables <IDictionary>]
  [<CommonParameters>]
 ```
 
 ### End
 ```powershell
-Invoke-LoomArgument -Loom <Hashtable> [-End] [-NewScope]
+Invoke-LoomArgument -Loom <Hashtable> [-End] [-NewScope] [-Variables <IDictionary>]
  [<CommonParameters>]
 ```
 
@@ -188,6 +188,24 @@ Aliases:
 Required: False
 Position: Named
 Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Variables
+A hashtable of variables for this evaluation only, such as the item of a loop.
+They're always in a new scope, so one
+with the same name as a variable outside hides it, without changing it.
+Names can only have letters, digits and "_".
+
+```yaml
+Type: IDictionary
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
