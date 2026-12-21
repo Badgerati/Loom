@@ -138,6 +138,29 @@ Describe 'Invoke-LoomArgument' {
         { Invoke-Loom -Template '{{ "x" | acme.custom:thing(null) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 can't be null."
     }
 
+    It 'evaluates a lazy argument with variables of its own: <Name>' -ForEach @(
+        @{ Name = 'an action'; Template = '{{ "x" | acme.custom:thing(var:item) }}{{ var:item }}' }
+        @{ Name = 'a statement'; Template = '{{ @acme.with var:item }}{{ @end }}{{ var:item }}' }
+    ) {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+            Invoke-LoomArgument -Loom $Loom -Index 0 -Variables @{ item = 'inner ' }
+        }
+
+        $context | Get-LoomCollection -Name 'acme' | Register-LoomStatement -Name 'with' -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+            Invoke-LoomArgument -Loom $Loom -Index 0 -Variables @{ item = 'inner ' }
+        }
+
+        Invoke-Loom -Template $Template -Context $context -Variables @{ item = 'outer' } | Should-BeString -CaseSensitive 'inner outer'
+    }
+
+    It 'throws for an invalid variable name in Variables' {
+        $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -ScriptBlock {
+            Invoke-LoomArgument -Loom $Loom -Index 0 -Variables @{ 'bad-name' = 1 }
+        }
+
+        { Invoke-Loom -Template '{{ "x" | acme.custom:thing(1) }}' -Context $context } | Should-Throw -ExceptionMessage "Invalid variable name: 'bad-name'. Names can only have letters, digits and '_'."
+    }
+
     It 'returns the default of a lazy argument that is not supplied' {
         $context | Get-LoomNamespace -Collection 'acme' -Name 'custom' | Register-LoomAction -Name 'thing' -Type Filter -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy -Default 'none') -ScriptBlock {
             Invoke-LoomArgument -Loom $Loom -Index 0

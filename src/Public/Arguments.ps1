@@ -207,6 +207,10 @@ When supplied, the argument is evaluated in a new variable scope, like each item
 are removed once it's evaluated, while variables that already exist are still updated. Use this when evaluating an
 argument once per item.
 
+.PARAMETER Variables
+A hashtable of variables for this evaluation only, such as the item of a loop. They're always in a new scope, so one
+with the same name as a variable outside hides it, without changing it. Names can only have letters, digits and "_".
+
 .EXAMPLE
 $context | Get-LoomNamespace -Collection 'acme' -Name 'logic' | Register-LoomAction -Name 'when' -Type Filter -ValueType (New-LoomValueType -Type ([bool])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Lazy -AllowNull
@@ -269,8 +273,21 @@ function Invoke-LoomArgument {
         $Loop,
 
         [switch]
-        $NewScope
+        $NewScope,
+
+        [Parameter()]
+        [System.Collections.IDictionary]
+        $Variables
     )
+
+    # a new scope, holding any variables given, so they hide outer ones
+    $scope = $null
+    if ($PSBoundParameters.ContainsKey('Variables')) {
+        $scope = ConvertTo-LoomVariableTable -Values $Variables
+    }
+    elseif ($NewScope) {
+        $scope = @{}
+    }
 
     # the argument of a statement's branch or end
     if ($PSCmdlet.ParameterSetName -ine 'Index') {
@@ -305,8 +322,8 @@ function Invoke-LoomArgument {
             Push-LoomScope -Context $Loom.Context -Scope $lastScope
         }
 
-        if ($NewScope) {
-            Push-LoomScope -Context $Loom.Context
+        if ($null -ne $scope) {
+            Push-LoomScope -Context $Loom.Context -Scope $scope
         }
 
         try {
@@ -318,7 +335,7 @@ function Invoke-LoomArgument {
             return , $value
         }
         finally {
-            if ($NewScope) {
+            if ($null -ne $scope) {
                 Pop-LoomScope -Context $Loom.Context
             }
 
@@ -356,8 +373,8 @@ function Invoke-LoomArgument {
 
     # evaluate the lazy argument now, with the current metadata, and check it like any other argument. a new scope
     # holds the variables it creates, and is closed even if it throws
-    if ($NewScope) {
-        Push-LoomScope -Context $Loom.Context
+    if ($null -ne $scope) {
+        Push-LoomScope -Context $Loom.Context -Scope $scope
     }
 
     # the metadata may be shared with the loop around the action, so InLoop is put back afterwards
@@ -378,7 +395,7 @@ function Invoke-LoomArgument {
             $Loom.Metadata.InLoop = $wasInLoop
         }
 
-        if ($NewScope) {
+        if ($null -ne $scope) {
             Pop-LoomScope -Context $Loom.Context
         }
     }

@@ -24,7 +24,7 @@ It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS
 - 🔗 **Pipelines:** chain actions together, like `var:name | string:trim | string:lower`.
 - 🧰 **Built-in actions:** for strings, numbers, arrays and dictionaries.
 - 🔀 **Logic:** comparisons, `and`/`or`/`not`, `ternary` and defaults.
-- 🔁 **Loops:** transform and filter lists with `foreach` and `where`.
+- 🔁 **Loops:** transform and filter lists with `foreach`, `for` and `where`.
 - 🚦 **Statements:** repeat or choose whole sections with [`@for`, `@while`, `@if` and more](Tutorials/Statements.md).
 - 🧱 **Includes:** share headers, footers and other parts between [template files](Tutorials/Includes.md).
 - 📜 **Scripts:** separate expressions with `;`, or write whole [.loom files](Tutorials/Scripts.md) of them.

@@ -206,6 +206,36 @@ function Register-LoomActionCoreFilter {
         return , $results.ToArray()
     }
 
+    # foreach, with the item also in a variable of its own - like "@for" - so a nested loop can still read it
+    Add-LoomAction @Parameters -Name 'for' -OutputType $arrayOutput -ValueType (New-LoomValueType -Type ([array])) -MinArguments 2 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+        $lazyArgument
+    ) -ScriptBlock {
+        $name = $Loom.Arguments[0]
+        Assert-LoomVariableName -Name $name
+
+        $index = 0
+        $results = [System.Collections.Generic.List[object]]::new()
+        $Loom.Metadata = $Loom.Metadata.Clone()
+
+        foreach ($value in $Loom.Value) {
+            $Loom.Metadata.Value = $value
+            $Loom.Metadata.Index = $index
+            $index++
+
+            $result = Invoke-LoomArgument -Loom $Loom -Index 1 -Loop -Variables @{ $name = $value }
+            if ($Loom.Break) {
+                break
+            }
+
+            if (!$Loom.Continue) {
+                $results.Add($result)
+            }
+        }
+
+        return , $results.ToArray()
+    }
+
     Add-LoomAction @Parameters -Name 'where' -OutputType $arrayOutput -ValueType (New-LoomValueType -Type ([array])) -MinArguments 1 -MaxArguments 1 -ArgumentType $lazyCondition -ScriptBlock {
         $index = 0
         $results = [System.Collections.Generic.List[object]]::new()

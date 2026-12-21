@@ -1,6 +1,6 @@
 # Loops
 
-`foreach` and `where` run an expression for each item in a list, and return the results. To repeat a section of the template instead, use the [@for, @foreach, @while and @do statements](Statements.md).
+`foreach`, `for` and `where` run an expression for each item in a list, and return the results. To repeat a section of the template instead, use the [@for, @foreach, @while and @do statements](Statements.md).
 
 Inside the expression:
 
@@ -11,7 +11,7 @@ Both throw outside a loop, even with `default`.
 
 Each item gets its own [variable scope](Variables.md#scopes), and in nested loops `each:value` and `each:index` are the innermost loop's.
 
-`foreach` and `where` only accept an array, and throw for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).
+`foreach`, `for` and `where` only accept an array, and throw for anything else, including `null`; use `default([])` for an optional list. Every pass of every loop counts towards the [loop limit](Statements.md#loop-limit).
 
 The examples use:
 
@@ -35,6 +35,25 @@ Transforms every item, and returns a new array:
     Invoke-Loom -Variables $variables
 # 0. web, 1. api, 2. prod
 ```
+
+## For
+
+Like `foreach`, but the item is also in a variable of its own, named by the first argument, as in [@for](Statements.md#for):
+
+```powershell
+'{{ var:tags | for("tag", var:tag | string:upper) | array:join(", ") }}' | Invoke-Loom -Variables $variables
+# WEB, API, PROD
+```
+
+This helps in nested loops, where `each:value` is always the innermost loop's item:
+
+```powershell
+$template = '{{ var:sizes | for("size", var:colours | foreach(each:value | string:append(" ") | string:append(var:size)) | array:join(", ")) | array:join("; ") }}'
+$template | Invoke-Loom -Variables @{ sizes = @('S', 'M'); colours = @('red', 'blue') }
+# red S, blue S; red M, blue M
+```
+
+The name must be a string of letters, digits and `_`. The variable only exists in the loop, and hides any variable outside it with the same name, without changing it. `each:value` and `each:index` work too.
 
 ## Where
 

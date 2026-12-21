@@ -65,7 +65,7 @@ This regenerates the function reference and builds the site into `./site`. To pr
 * Several expressions per block with `;`, and `.loom` script files made only of expressions
 * Built-in actions for strings, integers, decimals, booleans, arrays and dictionaries
 * Comparisons, `and`/`or`/`not`, `ternary` and `coalesce`
-* Loop and filter lists with `foreach` and `where`
+* Loop and filter lists with `foreach`, `for` and `where`
 * Type-strict values, with `as:*` to convert and `is:*` to check
 * Reusable contexts to share variables across templates
 * Add your own namespaces and actions

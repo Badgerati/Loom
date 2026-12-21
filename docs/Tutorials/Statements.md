@@ -236,7 +236,7 @@ In a [script](Scripts.md), every statement is separated by `;`:
 
 ## Loop Limit
 
-Every loop pass in one call counts against a limit of 100,000, across all loops: `@for`, `@foreach`, `@while`, `@do`, and the `foreach` and `where` actions, including in included templates. This stops a loop that never ends, or nested loops, from hanging the caller:
+Every loop pass in one call counts against a limit of 100,000, across all loops: `@for`, `@foreach`, `@while`, `@do`, and the `foreach`, `for` and `where` actions, including in included templates. This stops a loop that never ends, or nested loops, from hanging the caller:
 
 ```powershell
 '{{ @while true }}x{{ @end }}' | Invoke-Loom -MaxIterations 1000
