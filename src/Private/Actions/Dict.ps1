@@ -61,10 +61,14 @@ function Register-LoomActionDictFilter {
         return (($null -eq $Loom.Value) -or ($Loom.Value.Count -eq 0))
     }
 
-    Add-LoomAction @Parameters @keyArgument -Name 'get' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+        New-LoomArgumentType -Lazy -AllowNull
+    ) -ScriptBlock {
         $key = $Loom.Arguments[0]
-        if (!$Loom.Value.Contains($key)) {
-            return $null
+        if (!$Loom.Value.Contains($key) -or ($null -eq $Loom.Value[$key])) {
+            # the default, or null without one
+            return Invoke-LoomArgument -Loom $Loom -Index 1
         }
 
         return , $Loom.Value[$key]

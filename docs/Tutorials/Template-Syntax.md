@@ -97,7 +97,7 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 | Literal | Example | Type |
 |---|---|---|
 | String | `'text'` or `"text"` | `[string]` |
-| Integer | `42`, `-7` | `[int]` |
+| Integer | `42`, `-7` | `[int]`, or `[long]` if it's too big for one |
 | Decimal | `3.14` | `[double]` |
 | Boolean | `true`, `false` | `[bool]` |
 | Null | `null` | `$null` |
@@ -106,7 +106,7 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 
 ```powershell
 '{{ "hello" }} {{ 42 }} {{ true }}' | Invoke-Loom
-# hello 42 True
+# hello 42 true
 ```
 
 Literals can only start a pipeline, or be used as arguments.
@@ -145,7 +145,8 @@ Each item in an array is an expression of its own, so it can be a literal, a var
 # 1, 2, 3
 ```
 
-- Items must all be the same type, and can't be `null`. Values aren't converted, so `[1, 2.5]` throws; use `[1.0, 2.5]`.
+- Items must all be the same type, and can't be `null`.
+- Number types can be mixed, and the array uses the widest: any `[double]` makes them all doubles, otherwise any `[long]` makes them all longs. So `[1, 2.5]` is the same as `[1.0, 2.5]`.
 - Arrays can be nested, like `[[1, 2], [3]]`, and are never flattened.
 - Each level counts towards the [nesting depth](#nesting-depth).
 
@@ -216,6 +217,7 @@ There are three kinds of action:
 | `template` | `tpl` | [Including other templates](Includes.md) |
 | `string` | `str` | [Strings](Namespaces/String.md) |
 | `int` | | [Whole numbers](Namespaces/Int.md) |
+| `long` | | [Bigger whole numbers](Namespaces/Long.md) |
 | `double` | `dbl` | [Decimals](Namespaces/Double.md) |
 | `bool` | `bl` | [Booleans](Namespaces/Bool.md) |
 | `array` | `arr` | [Arrays](Namespaces/Array.md) |
@@ -248,6 +250,16 @@ Loom is type-strict: values keep their type, and aren't converted for you. `int:
 '{{ var:port | as:int | int:add(1) }}' | Invoke-Loom -Variables @{ port = '8080' }
 # 8081
 ```
+
+The exception is number types, when nothing is lost:
+
+| An action for | Also accepts |
+|---|---|
+| `[int]` | A `[long]` that fits |
+| `[long]` | An `[int]` |
+| `[double]` | An `[int]`, or a `[long]` if it can hold every digit |
+
+So `5 | double:add(1.5)` is `6.5`, but `1.5 | int:add(1)` throws. Counts, lengths and positions, such as in `string:repeat` and `array:get`, also accept a `[double]`, and drop its remainder.
 
 Use [as](Namespaces/As.md) to convert and [is](Namespaces/Is.md) to check.
 

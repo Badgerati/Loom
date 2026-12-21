@@ -57,49 +57,42 @@ function Split-LoomExpression {
     # split on the separator - such as "|" for pipelines, "," for arguments, or ";" for statements - but only at the
     # top level: never inside a string, or inside brackets - "()" for arguments, "[]" for arrays, or "<>" for
     # dictionaries
+    #
+    # jump straight to the next character that matters, as going through each one is slow
     $parts = [System.Collections.Generic.List[object]]::new()
-    $current = [System.Text.StringBuilder]::new()
+    $special = [char[]]@("'", '"', '(', ')', '[', ']', '<', '>', $Separator)
     $partStart = 0
-
     $depth = 0
-    $quote = $null
 
-    for ($i = 0; $i -lt $Expression.Length; $i++) {
+    for ($i = $Expression.IndexOfAny($special); $i -ge 0; $i = $Expression.IndexOfAny($special, $i + 1)) {
         $char = $Expression[$i]
 
-        # are we starting or ending a string?
+        # skip to the end of a string - or if it's never closed, everything left is inside it
         if (($char -eq "'") -or ($char -eq '"')) {
-            if ($null -eq $quote) {
-                $quote = $char
-            }
-            elseif ($char -eq $quote) {
-                $quote = $null
+            $i = $Expression.IndexOf($char, $i + 1)
+            if ($i -lt 0) {
+                break
             }
         }
 
-        # outside of strings, track brackets and split on the separator at the top level
-        if ($null -eq $quote) {
-            if (($char -eq '(') -or ($char -eq '[') -or ($char -eq '<')) {
-                $depth++
-            }
-            elseif (($char -eq ')') -or ($char -eq ']') -or ($char -eq '>')) {
-                $depth--
-            }
-            elseif (($char -eq $Separator) -and ($depth -eq 0)) {
-                $parts.Add((New-LoomExpressionPart -Value $current.ToString() -Start $partStart -WithOffset:$WithOffset))
-                $null = $current.Clear()
-                $partStart = $i + 1
-                continue
-            }
+        # track brackets, and split on the separator at the top level
+        elseif (($char -eq '(') -or ($char -eq '[') -or ($char -eq '<')) {
+            $depth++
         }
-
-        $null = $current.Append($char)
+        elseif (($char -eq ')') -or ($char -eq ']') -or ($char -eq '>')) {
+            $depth--
+        }
+        elseif ($depth -eq 0) {
+            $part = $Expression.Substring($partStart, $i - $partStart)
+            $parts.Add($(if ($WithOffset) { New-LoomExpressionPart -Value $part -Start $partStart } else { $part.Trim() }))
+            $partStart = $i + 1
+        }
     }
 
     # add the final part, unless it's empty - so a trailing separator is ignored
-    $last = $current.ToString()
+    $last = $Expression.Substring($partStart)
     if ($KeepEmpty -or ![string]::IsNullOrWhiteSpace($last)) {
-        $parts.Add((New-LoomExpressionPart -Value $last -Start $partStart -WithOffset:$WithOffset))
+        $parts.Add($(if ($WithOffset) { New-LoomExpressionPart -Value $last -Start $partStart } else { $last.Trim() }))
     }
 
     return $parts.ToArray()
@@ -113,20 +106,12 @@ function New-LoomExpressionPart {
 
         [Parameter(Mandatory = $true)]
         [int]
-        $Start,
-
-        [switch]
-        $WithOffset
+        $Start
     )
 
-    # a part of a split expression, trimmed - with its offset in the expression, if asked for
-    $trimmed = $Value.Trim()
-    if (!$WithOffset) {
-        return $trimmed
-    }
-
+    # a part of a split expression, trimmed - with its offset in the expression
     return @{
-        Value  = $trimmed
+        Value  = $Value.Trim()
         Offset = $Start + ($Value.Length - $Value.TrimStart().Length)
     }
 }
@@ -282,4 +267,61 @@ function Find-LoomDictionaryKeyEnd {
     }
 
     return -1
+}
+
+function Invoke-LoomAst {
+    param(
+        [Parameter()]
+        [hashtable[]]
+        $Ast,
+
+        [Parameter()]
+        [hashtable]
+        $Context,
+
+        [Parameter()]
+        [object]
+        $Value = $null,
+
+        [Parameter()]
+        [hashtable]
+        $Metadata,
+
+        [switch]
+        $InPipeline
+    )
+
+    # if the AST is null, return null
+    if (($null -eq $Ast) -or ($Ast.Count -eq 0)) {
+        return $null
+    }
+
+    if ($null -eq $Metadata) {
+        $Metadata = @{}
+    }
+
+    # a variable that doesn't exist can be piped straight to default or coalesce, as null - so skip reading it
+    if (!$InPipeline -and ($Ast.Count -gt 1) -and (@('default', 'coalesce') -contains $Ast[1].Name) -and
+        (Test-LoomMissingVariable -Ast $Ast[0] -Context $Context) -and (Test-LoomFallbackAction -Resolver $Ast[1] -Context $Context)) {
+        $Ast = $Ast[1..($Ast.Count - 1)]
+        $InPipeline = $true
+    }
+
+    # loop through each resolver in the AST, invoking it with the current value and context - but once the template has
+    # left the loop's pass, such as with "break()", nothing more is run (src/Private/StatementDefinitions.ps1)
+    foreach ($resolver in $Ast) {
+        if ($null -ne $Context.LoopSignal) {
+            return $null
+        }
+
+        $Value = Invoke-LoomResolver -Resolver $resolver -Value $Value -Context $Context -Metadata $Metadata -InPipeline:$InPipeline
+        $InPipeline = $true
+    }
+
+    if ($null -ne $Context.LoopSignal) {
+        return $null
+    }
+
+    # return the value as a single object, so a collection isn't unrolled
+    return , $Value
 }

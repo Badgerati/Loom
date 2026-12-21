@@ -25,6 +25,7 @@ function Register-LoomActionAsFilter {
     $stringOutput = New-LoomOutputType -Type ([string])
     $boolOutput = New-LoomOutputType -Type ([bool])
     $intOutput = New-LoomOutputType -Type ([int])
+    $longOutput = New-LoomOutputType -Type ([long])
     $doubleOutput = New-LoomOutputType -Type ([double])
     $arrayOutput = New-LoomOutputType -Type ([array])
 
@@ -78,7 +79,30 @@ function Register-LoomActionAsFilter {
         return Get-LoomConvertDefault -Loom $Loom -Type 'int' -Example '0'
     }
 
-    Add-LoomAction @Parameters -Name 'double' -OutputType $doubleOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([double]), ([int]) -Lazy) -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'long' -OutputType $longOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([long]) -Lazy) -ScriptBlock {
+        if (($Loom.Value -is [int]) -or ($Loom.Value -is [long])) {
+            return [long]$Loom.Value
+        }
+
+        # whole numbers are read directly, as a double can't hold every digit
+        $number = [long]0
+        if (($Loom.Value -is [string]) -and [long]::TryParse($Loom.Value, [System.Globalization.NumberStyles]::Integer, [cultureinfo]::InvariantCulture, [ref]$number)) {
+            return $number
+        }
+
+        # rounded, with halves to even. the biggest [long] isn't a double, so compare with one more than it
+        $number = ConvertTo-LoomNumber -Value $Loom.Value
+        if ($null -ne $number) {
+            $number = [math]::Round($number)
+            if (($number -ge [long]::MinValue) -and ($number -lt [math]::Pow(2, 63))) {
+                return [long]$number
+            }
+        }
+
+        return Get-LoomConvertDefault -Loom $Loom -Type 'long' -Example '0'
+    }
+
+    Add-LoomAction @Parameters -Name 'double' -OutputType $doubleOutput -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([double]) -Lazy) -ScriptBlock {
         if ($Loom.Value -is [double]) {
             return $Loom.Value
         }
@@ -88,7 +112,7 @@ function Register-LoomActionAsFilter {
             return $number
         }
 
-        return [double](Get-LoomConvertDefault -Loom $Loom -Type 'double' -Example '0')
+        return Get-LoomConvertDefault -Loom $Loom -Type 'double' -Example '0'
     }
 
     Add-LoomAction @Parameters -Name 'array' -OutputType $arrayOutput -ScriptBlock {

@@ -4,6 +4,11 @@ param()
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
 
+    # it's private, so run it in the module
+    function Invoke-LoomAst {
+        & (Get-Module -Name Loom) { Invoke-LoomAst @args } @args
+    }
+
     # build parsed pipeline stages by hand, in the shape Invoke-LoomAst evaluates
     function New-TestLiteral {
         param($Value)

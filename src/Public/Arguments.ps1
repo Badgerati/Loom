@@ -15,6 +15,9 @@ The types the argument can be. A value of any one of them is accepted. When omit
 types ([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or
 dictionaries.
 
+A number of another type is converted to the type given when nothing is lost: [int] also accepts a [long] that fits,
+[long] an [int], and [double] either of them. The action always gets the type it asked for.
+
 .PARAMETER Default
 The value used when the argument isn't supplied. It must match Type, and can be $null only with AllowNull. Arguments
 with a default must come after any without one.
@@ -35,7 +38,7 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAct
 }
 
 .EXAMPLE
-New-LoomArgumentType -Type ([double]), ([int]) -AllowNull
+New-LoomArgumentType -Type ([string]), ([int]) -AllowNull
 #>
 function New-LoomArgumentType {
     [CmdletBinding()]
@@ -74,6 +77,9 @@ By default, the value can be any type, but not null.
 The types the value can be. A value of any one of them is accepted. When omitted, any type is accepted. Array types
 ([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or dictionaries.
 
+A number of another type is converted to the type given when nothing is lost: [int] also accepts a [long] that fits,
+[long] an [int], and [double] either of them. The action always gets the type it asked for.
+
 .PARAMETER Default
 The value used when there's no value at all: nothing is piped in, and there are no arguments. It must match Type, and
 can be $null only with AllowNull.
@@ -89,7 +95,7 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAct
 }
 
 .EXAMPLE
-New-LoomValueType -Type ([double]), ([int]) -AllowNull
+New-LoomValueType -Type ([string]), ([int]) -AllowNull
 #>
 function New-LoomValueType {
     [CmdletBinding()]
@@ -398,7 +404,5 @@ function Invoke-LoomArgument {
         $description = "The '$($Loom.Statement)' argument on line $($Loom.Node.Line)"
     }
 
-    Assert-LoomTypeRule -Rule $argumentType -Value $value -Description $description
-
-    return , $value
+    return , (Resolve-LoomTypeRule -Rule $argumentType -Value $value -Description $description)
 }

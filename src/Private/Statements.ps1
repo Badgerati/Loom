@@ -258,21 +258,20 @@ function ConvertTo-LoomTemplateNode {
         return , ([System.Collections.Generic.List[object]]::new())
     }
 
-    # split each block into its statements
-    foreach ($token in $Tokens) {
-        if ($token.Type -ieq 'Expression') {
-            $token.Statements = @(Get-LoomTokenStatement -Token $token)
-            $token.ControlOnly = (($token.Statements.Count -gt 0) -and !($token.Statements | Where-Object { $_.Kind -ine 'Control' }))
-        }
-    }
-
-    # the standalone rule: a block of only control statements, alone on its line, removes the whole line. decide for
-    # every block on the original text first, then remove - so two such lines in a row both go
+    # split each block into its statements, and apply the standalone rule: a block of only control statements,
+    # alone on its line, removes the whole line. decide for every block on the original text first, then remove - so two
+    # such lines in a row both go
     $trimStart = New-Object -TypeName 'int[]' -ArgumentList $Tokens.Count
     $trimEnd = New-Object -TypeName 'int[]' -ArgumentList $Tokens.Count
 
     for ($i = 0; $i -lt $Tokens.Count; $i++) {
-        if (($Tokens[$i].Type -ine 'Expression') -or !$Tokens[$i].ControlOnly) {
+        $token = $Tokens[$i]
+        if ($token.Type -ine 'Expression') {
+            continue
+        }
+
+        $token.Statements = @(Get-LoomTokenStatement -Token $token)
+        if (($token.Statements.Count -eq 0) -or ($token.Statements | Where-Object { $_.Kind -ine 'Control' })) {
             continue
         }
 

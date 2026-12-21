@@ -4,8 +4,8 @@ Converts a value to a string for template output.
 
 .DESCRIPTION
 Converts a value to the string written into the template output. $null becomes an empty string, strings are
-returned unchanged, and dictionaries, such as hashtables, become compact JSON (for example {"name":"John","age":42}).
-In an array, each item is on its own line, with any dictionaries as JSON. Any other value is formatted with
+returned unchanged, bools become "true" or "false", and dictionaries, such as hashtables, become compact JSON (for
+example {"name":"John","age":42}). In an array, each item is on its own line. Any other value is formatted with
 Out-String, with trailing whitespace removed.
 
 .PARAMETER Value
@@ -35,12 +35,12 @@ function ConvertTo-LoomString {
     }
 
     # ints and bools directly, as Out-String is slow - these are often output once per loop pass
-    if ($Value -is [int]) {
+    if (($Value -is [int]) -or ($Value -is [long])) {
         return $Value.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     }
 
     if ($Value -is [bool]) {
-        return $Value.ToString()
+        return $(if ($Value) { 'true' } else { 'false' })
     }
 
     # dictionaries are compact JSON
@@ -48,22 +48,52 @@ function ConvertTo-LoomString {
         return (ConvertTo-LoomJson -Value $Value)
     }
 
-    # an array holding a dictionary has each item on its own line, as Out-String would, but with dictionaries as JSON
+    # each item of an array is on its own line, as Out-String would do - but write what we can directly, as it's slow
     if (Test-LoomArray -Value $Value) {
-        $hasDictionary = $false
+        $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $writeItems = $false
+
+        # the items of other types, by their line
+        $others = [ordered]@{}
+
         foreach ($item in $Value) {
-            if ($item -is [System.Collections.IDictionary]) {
-                $hasDictionary = $true
-                break
+            if ($item -is [string]) {
+                $lines.Add($item)
+            }
+            elseif (($item -is [int]) -or ($item -is [long])) {
+                $lines.Add($item.ToString($invariant))
+            }
+
+            # Out-String writes these differently, so with any of them, every item is written on its own
+            elseif ($item -is [bool]) {
+                $writeItems = $true
+                $lines.Add($(if ($item) { 'true' } else { 'false' }))
+            }
+            elseif (($item -is [System.Collections.IDictionary]) -or (Test-LoomArray -Value $item)) {
+                $writeItems = $true
+
+                # an empty array has no lines
+                if (($item -is [System.Collections.IDictionary]) -or (@($item).Count -gt 0)) {
+                    $lines.Add((ConvertTo-LoomString -Value $item))
+                }
+            }
+            else {
+                $others[[string]$lines.Count] = $item
+                $lines.Add('')
             }
         }
 
-        if ($hasDictionary) {
-            $lines = foreach ($item in $Value) {
-                ConvertTo-LoomString -Value $item
+        if ($writeItems) {
+            foreach ($line in $others.Keys) {
+                $lines[[int]$line] = ConvertTo-LoomString -Value $others[$line]
             }
 
-            return (@($lines) -join [System.Environment]::NewLine)
+            return ($lines -join [System.Environment]::NewLine)
+        }
+
+        if ($others.Count -eq 0) {
+            return ($lines -join [System.Environment]::NewLine).TrimEnd()
         }
     }
 

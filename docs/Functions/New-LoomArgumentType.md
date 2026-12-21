@@ -33,7 +33,7 @@ $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAct
 
 ### EXAMPLE 2
 ```powershell
-New-LoomArgumentType -Type ([double]), ([int]) -AllowNull
+New-LoomArgumentType -Type ([string]), ([int]) -AllowNull
 ```
 
 ## PARAMETERS
@@ -45,6 +45,10 @@ When omitted, any type is accepted.
 Array
 types (\[array\], \[object\[\]\] or \[System.Collections.IEnumerable\]) accept any collection, but not strings or
 dictionaries.
+
+A number of another type is converted to the type given when nothing is lost: \[int\] also accepts a \[long\] that fits,
+\[long\] an \[int\], and \[double\] either of them.
+The action always gets the type it asked for.
 
 ```yaml
 Type: Type[]

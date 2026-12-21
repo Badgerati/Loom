@@ -172,7 +172,7 @@ function Register-LoomActionCoreFilter {
     }
 
     Add-LoomAction @Parameters -Name 'debug' -ScriptBlock {
-        $debugValue = if ($null -ne $Loom.Value) { $Loom.Value } else { '(null)' }
+        $debugValue = if ($null -ne $Loom.Value) { ConvertTo-LoomString -Value $Loom.Value } else { '(null)' }
         Write-Debug "Loom Debug: $($debugValue)"
         return , $Loom.Value
     }

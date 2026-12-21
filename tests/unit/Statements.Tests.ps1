@@ -81,7 +81,7 @@ Describe 'Register-LoomStatement' {
     Context 'Output' {
         It 'outputs everything the script block returns, with nothing between' {
             $acme | Register-LoomStatement -Name 'one' -ScriptBlock { 'a'; 1; $null; $true; Invoke-LoomBody -Loom $Loom }
-            Invoke-Loom -Template '{{ @acme.one }}x{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'a1Truex'
+            Invoke-Loom -Template '{{ @acme.one }}x{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'a1truex'
         }
 
         It 'outputs nothing when the script block returns nothing' {
@@ -164,7 +164,7 @@ Describe 'Register-LoomStatement' {
 
         It 'has no name without -NamedArgument' {
             $acme | Register-LoomStatement -Name 'one' -ArgumentType $int -ScriptBlock { $null -eq $Loom.ArgumentName }
-            Invoke-Loom -Template '{{ @acme.one 1 }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ @acme.one 1 }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
 
         It 'throws for <Template>' -ForEach @(
@@ -265,7 +265,7 @@ Describe 'Register-LoomStatement' {
         }
 
         It 'can be used to write @do, with @until reading the last pass' {
-            Invoke-Loom -Template '{{ @acme.do }}{{ each:index | int:multiply(2) | var("d") }}{{ var:d }}{{ @until var:d | ge(4) }}{{ hasvar("d") }}' -Context $context | Should-BeString -CaseSensitive '024False'
+            Invoke-Loom -Template '{{ @acme.do }}{{ each:index | int:multiply(2) | var("d") }}{{ var:d }}{{ @until var:d | ge(4) }}{{ hasvar("d") }}' -Context $context | Should-BeString -CaseSensitive '024false'
             Invoke-Loom -Template '{{ @acme.do }}x{{ @until each:index | eq(1) }}' -Context $context | Should-BeString -CaseSensitive 'xx'
         }
 
@@ -286,7 +286,7 @@ Describe 'Register-LoomStatement' {
 
         It 'returns null for an end without an argument' {
             $acme | Register-LoomStatement -Name 'one' -ScriptBlock { $null -eq (Invoke-LoomArgument -Loom $Loom -End) }
-            Invoke-Loom -Template '{{ @acme.one }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'True'
+            Invoke-Loom -Template '{{ @acme.one }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'true'
         }
     }
 
@@ -374,7 +374,7 @@ Describe 'Register-LoomStatement' {
                 try { Invoke-LoomBody -Loom $Loom -NewScope }
                 catch { Invoke-LoomBody -Loom $Loom -Branch 'failed' }
             }
-            Invoke-Loom -Template '{{ @acme.try }}a{{ @foreach [1] }}{{ 1 | var("x") }}{{ throw("no") }}{{ @end }}{{ @failed }}b{{ hasvar("x") }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'bFalse'
+            Invoke-Loom -Template '{{ @acme.try }}a{{ @foreach [1] }}{{ 1 | var("x") }}{{ throw("no") }}{{ @end }}{{ @failed }}b{{ hasvar("x") }}{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'bfalse'
         }
 
         It 'checks blocks in a custom statement against -Depth' {
@@ -530,12 +530,12 @@ Describe 'Invoke-LoomBody' {
     It 'only keeps variables without -NewScope' {
         $acme | Register-LoomStatement -Name 'keep' -ScriptBlock { Invoke-LoomBody -Loom $Loom }
         $acme | Register-LoomStatement -Name 'scope' -ScriptBlock { Invoke-LoomBody -Loom $Loom -NewScope }
-        Invoke-Loom -Template '{{ @acme.keep }}{{ 1 | var("a") }}{{ @end }}{{ @acme.scope }}{{ 1 | var("b") }}{{ 2 | var("a") }}{{ @end }}{{ var:a }}{{ hasvar("b") }}' -Context $context | Should-BeString -CaseSensitive '2False'
+        Invoke-Loom -Template '{{ @acme.keep }}{{ 1 | var("a") }}{{ @end }}{{ @acme.scope }}{{ 1 | var("b") }}{{ 2 | var("a") }}{{ @end }}{{ var:a }}{{ hasvar("b") }}' -Context $context | Should-BeString -CaseSensitive '2false'
     }
 
     It 'sets variables for the section only' {
         $acme | Register-LoomStatement -Name 'one' -ScriptBlock { Invoke-LoomBody -Loom $Loom -Variables @{ a = 'in'; list = @(1) } }
-        Invoke-Loom -Template '{{ @acme.one }}{{ var:a }}{{ var:list | array:length }}{{ "x" | var("a") }}{{ var:a }}{{ "y" | var("b") }}{{ @end }}{{ var:a }}{{ hasvar("list") }}{{ var:b }}' -Context $context -Variables @{ a = 'out'; b = '' } | Should-BeString -CaseSensitive 'in1xoutFalsey'
+        Invoke-Loom -Template '{{ @acme.one }}{{ var:a }}{{ var:list | array:length }}{{ "x" | var("a") }}{{ var:a }}{{ "y" | var("b") }}{{ @end }}{{ var:a }}{{ hasvar("list") }}{{ var:b }}' -Context $context -Variables @{ a = 'out'; b = '' } | Should-BeString -CaseSensitive 'in1xoutfalsey'
     }
 
     It 'throws for an invalid variable name' {

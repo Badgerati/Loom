@@ -73,12 +73,14 @@ function Register-LoomActionArrayFilter {
         return (($null -eq $Loom.Value) -or ($Loom.Value.Count -eq 0))
     }
 
-    Add-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 1 -ArgumentType @(
-        New-LoomArgumentType -Type ([int])
+    Add-LoomAction @Parameters -Name 'get' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([int]), ([double])
+        New-LoomArgumentType -Lazy -AllowNull
     ) -ScriptBlock {
-        $index = $Loom.Arguments[0]
-        if (($index -ge $Loom.Value.Count) -or ($index -lt - $Loom.Value.Count)) {
-            return $null
+        $index = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
+        if (($index -ge $Loom.Value.Count) -or ($index -lt - $Loom.Value.Count) -or ($null -eq $Loom.Value[$index])) {
+            # the default, or null without one
+            return Invoke-LoomArgument -Loom $Loom -Index 1
         }
 
         return , $Loom.Value[$index]

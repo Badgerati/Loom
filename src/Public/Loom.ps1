@@ -28,7 +28,7 @@ these are added to the context's variables, replacing any with the same name. Th
 the template. Names can only have letters, digits and "_", and any other name throws an error.
 
 .PARAMETER OutFile
-An optional path to write the expanded template to, as UTF-8. When supplied, nothing is returned to the pipeline.
+An optional path to write the expanded template to, as UTF-8 without a byte order mark. When supplied, nothing is returned to the pipeline.
 
 .PARAMETER Context
 An optional context from New-LoomContext, for example one with custom namespaces and actions registered. When not
@@ -308,7 +308,7 @@ function Invoke-Loom {
 
     # if we have an output file, write to it
     if ($OutFile) {
-        $output | Out-File -FilePath $OutFile -Encoding UTF8 -Force -NoNewline
+        Write-LoomFile -Path ($PSCmdlet.GetUnresolvedProviderPathFromPSPath($OutFile)) -Value $output
         return
     }
 

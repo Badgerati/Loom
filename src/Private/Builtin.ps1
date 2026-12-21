@@ -34,6 +34,7 @@ function Register-LoomActionInbuilt {
 
     Register-LoomActionString -Collection $Collection
     Register-LoomActionInt -Collection $Collection
+    Register-LoomActionLong -Collection $Collection
     Register-LoomActionDouble -Collection $Collection
     Register-LoomActionBool -Collection $Collection
     Register-LoomActionArray -Collection $Collection

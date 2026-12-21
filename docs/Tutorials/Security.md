@@ -24,7 +24,7 @@ $context = New-LoomContext |
     Deny-LoomAction -Namespace 'string' -Name 'random' -PassThru
 
 '{{ int:random(10) | is:int }}' | Invoke-Loom -Context $context
-# True
+# true
 
 '{{ string:random(10) }}' | Invoke-Loom -Context $context
 # Access to 'string:random' is not allowed.

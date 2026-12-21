@@ -38,14 +38,14 @@ Transforms every item, and returns a new array:
 
 ## Where
 
-Keeps the items where the expression is `True`:
+Keeps the items where the expression is `true`:
 
 ```powershell
 '{{ var:nums | where(each:value | gt(4)) | array:join(",") }}' | Invoke-Loom -Variables $variables
 # 8,6
 ```
 
-The expression has to return a real boolean `True`; anything else counts as `False`.
+The expression has to return a boolean, with `null` counting as `false`. Anything else throws.
 
 ## Combined
 
@@ -71,7 +71,7 @@ $template | Invoke-Loom -Variables @{ items = $items }
 
 ## Break and Continue
 
-`break` leaves the innermost loop, and `continue` moves on to its next item. The current item is left out either way. Pipe in a condition, and they only apply when it's `True`; otherwise, they return their argument:
+`break` leaves the innermost loop, and `continue` moves on to its next item. The current item is left out either way. Pipe in a condition, and they only apply when it's `true`; otherwise, they return their argument:
 
 ```powershell
 '{{ var:nums | foreach(each:value | eq(1) | break(each:value) | int:multiply(2)) | array:join(",") }}' | Invoke-Loom -Variables $variables
@@ -84,8 +84,8 @@ $template | Invoke-Loom -Variables @{ items = $items }
 | Written as | Does |
 |---|---|
 | `break()` | Always breaks |
-| `condition | break` | Breaks if `True`, otherwise returns `null` |
-| `condition | break(value)` | Breaks if `True`, otherwise returns `value` |
+| `condition | break` | Breaks if `true`, otherwise returns `null` |
+| `condition | break(value)` | Breaks if `true`, otherwise returns `value` |
 
 `continue` takes the same forms, and `break(condition, value)` is the same as piping the condition in. The value is only evaluated when it's returned, so the condition can guard it:
 
@@ -101,7 +101,7 @@ They also work inside other actions, such as `ternary` or `switch`:
 # Website, Other
 ```
 
-- The condition must be a boolean; `null` counts as `False`.
+- The condition must be a boolean; `null` counts as `false`.
 - Nothing after it in the expression is run, and the expression outputs nothing.
 - In a statement loop, such as `@foreach`, they do the same as [@break and @continue](Statements.md#break-and-continue).
 - Outside a loop, they throw when they're used. An [included template](Includes.md) can't leave a loop in the template that includes it.

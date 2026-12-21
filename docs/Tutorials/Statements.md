@@ -4,13 +4,13 @@ Control statements choose or repeat parts of a template: whole lines and section
 
 | Statement | Does |
 |---|---|
-| `@if <condition>` | Outputs its section when the condition is `True` |
-| `@elseif <condition>` | Checked when the conditions before it were all `False` |
-| `@else` | Outputs its section when no condition was `True` |
+| `@if <condition>` | Outputs its section when the condition is `true` |
+| `@elseif <condition>` | Checked when the conditions before it were all `false` |
+| `@else` | Outputs its section when no condition was `true` |
 | `@for <name> in <array>` | Outputs its section once for each item, as a named variable |
 | `@foreach <array>` | The same, without a name |
-| `@while <condition>` | Outputs its section while the condition is `True` |
-| `@do` | Outputs its section at least once, until the condition of its `@until` is `True` |
+| `@while <condition>` | Outputs its section while the condition is `true` |
+| `@do` | Outputs its section at least once, until the condition of its `@until` is `true` |
 | `@until <condition>` | Ends the innermost `@do` |
 | `@break`, `@continue` | Leaves the innermost loop, or moves on to its next pass |
 | `@void <expression>` | Runs an expression, and outputs nothing |
@@ -50,7 +50,7 @@ $template | Invoke-Loom -Variables @{ env = 'test' }
 # level: info
 ```
 
-- A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `False`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values. To check whether a variable exists, use [hasvar](Variables.md#missing-variables).
+- A condition must be a `[bool]`, such as from a [comparison](Logic.md#comparisons). `null` counts as `false`, and anything else throws, so use [is](Namespaces/Is.md) or [isempty](Logic.md#missing-values) to test other values. To check whether a variable exists, use [hasvar](Variables.md#missing-variables).
 - Use `@elseif`, not `@else if`.
 - Variables set inside an `@if` section are kept after it.
 
@@ -110,7 +110,7 @@ $template | Invoke-Loom -Variables @{ services = @('orders', 'billing', 'search'
 
 ## While
 
-Outputs its section while the condition is `True`, checking it before each pass. Change something inside, or the loop never ends:
+Outputs its section while the condition is `true`, checking it before each pass. Change something inside, or the loop never ends:
 
 ```powershell
 $template = @'
@@ -134,7 +134,7 @@ $template | Invoke-Loom -Variables @{ n = 1 }
 
 ## Do
 
-Outputs its section, then checks the condition of its `@until`, and repeats until that's `True`. So it always runs at least once:
+Outputs its section, then checks the condition of its `@until`, and repeats until that's `true`. So it always runs at least once:
 
 ```powershell
 $template = @'
@@ -157,7 +157,7 @@ $template | Invoke-Loom -Variables @{ n = 100 }
 
 ## Break and Continue
 
-`@break` leaves the innermost loop, and `@continue` moves on to its next pass. With a condition, they only apply when it's `True`:
+`@break` leaves the innermost loop, and `@continue` moves on to its next pass. With a condition, they only apply when it's `true`:
 
 ```powershell
 $template = @'
@@ -180,7 +180,7 @@ $template | Invoke-Loom -Variables @{
 # - Cat
 ```
 
-- The condition follows the same rules as `@if`, and `null` counts as `False`.
+- The condition follows the same rules as `@if`, and `null` counts as `false`.
 - They work from inside an `@if` in the loop, and text already output in the pass is kept.
 - In `@do`, `@continue` still checks the `@until` condition.
 - To leave a loop from part of an expression, use the [break and continue actions](Loops.md#break-and-continue).

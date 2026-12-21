@@ -3,8 +3,13 @@
 # - New-LoomArgumentType, New-LoomValueType and New-LoomOutputType each take only the options that apply to them, and all
 #   build the same table with New-LoomTypeRule. Its Kind is what it's for, and ArgumentType, ValueType and OutputType only
 #   accept their own kind (Assert-LoomTypeRuleKind), so an option that doesn't apply can't be used by mistake.
-# - Values are checked with Assert-LoomTypeRule, and never converted. No rule at all means any type; for an argument it
-#   also means not null.
+# - Values are checked with Resolve-LoomTypeRule, which returns the value to use. No rule at all means any type; for an
+#   argument it also means not null.
+# - Nothing is converted, except between number types when nothing is lost: [int] accepts a [long] that fits, [long] an
+#   [int], and [double] either of them if it can hold every digit - and the action gets the type it asked for. A type that matches exactly comes
+#   first. Output has to match exactly.
+# - A count, length or position, such as string:repeat's, takes ([int]), ([double]), and drops the remainder with
+#   ConvertTo-LoomCount.
 
 function New-LoomTypeRule {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only creates a hashtable')]
@@ -41,7 +46,7 @@ function New-LoomTypeRule {
 
     # the default has to follow the same rules as a supplied value
     if ($rule.HasDefault) {
-        Assert-LoomTypeRule -Rule $rule -Value $Default -Description 'The default value'
+        $rule.Default = Resolve-LoomTypeRule -Rule $rule -Value $Default -Description 'The default value'
     }
 
     return $rule
@@ -87,6 +92,10 @@ function Get-LoomTypeDisplayName {
 
     if ($Type -eq [int]) {
         return 'int'
+    }
+
+    if ($Type -eq [long]) {
+        return 'long'
     }
 
     if ($Type -eq [double]) {
@@ -156,7 +165,7 @@ function Get-LoomArgumentTypeAt {
     return $ArgumentType[$Index]
 }
 
-function Assert-LoomTypeRule {
+function Resolve-LoomTypeRule {
     param(
         [Parameter()]
         [hashtable]
@@ -181,7 +190,7 @@ function Assert-LoomTypeRule {
 
     if ($null -eq $Value) {
         if ($allowNull) {
-            return
+            return $null
         }
 
         throw "$($Description) can't be null.$(Get-LoomOutputHint -Rule $Rule)"
@@ -189,17 +198,47 @@ function Assert-LoomTypeRule {
 
     # no types means any type
     if ($types.Length -eq 0) {
-        return
+        return , $Value
     }
 
     foreach ($type in $types) {
         if (Test-LoomTypeMatch -Value $Value -Type $type) {
-            return
+            return , $Value
+        }
+    }
+
+    # a whole number can be used as another number type, as long as it fits
+    $hint = Get-LoomOutputHint -Rule $Rule
+    if ((($Value -is [int]) -or ($Value -is [long])) -and ($Rule.Kind -ine 'Output')) {
+        foreach ($type in $types) {
+            if ($type -eq [long]) {
+                return [long]$Value
+            }
+
+            if ($type -eq [double]) {
+                $number = ConvertTo-LoomDouble -Value $Value
+                if ($null -ne $number) {
+                    return $number
+                }
+
+                # not fitting in an [int] says more, for a count that accepts either
+                if ([string]::IsNullOrEmpty($hint)) {
+                    $hint = " $($Value) would lose digits as a [double]. Use 'as:double' to convert it anyway."
+                }
+            }
+
+            if ($type -eq [int]) {
+                if (($Value -ge [int]::MinValue) -and ($Value -le [int]::MaxValue)) {
+                    return [int]$Value
+                }
+
+                $hint = " $($Value) doesn't fit in an [int]."
+            }
         }
     }
 
     $expected = ($types | ForEach-Object { "[$(Get-LoomTypeDisplayName -Type $_)]" }) -join ' or '
-    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)].$(Get-LoomOutputHint -Rule $Rule)"
+    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)].$($hint)"
 }
 
 function Assert-LoomArgumentCount {

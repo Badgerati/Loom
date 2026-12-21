@@ -80,12 +80,14 @@ $text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomValueTy
 
 | Option | Effect |
 |---|---|
-| `-Type` | The types allowed, such as `([int])` or `([double]), ([int])`. Any type when left out |
+| `-Type` | The types allowed, such as `([int])` or `([int]), ([string])`. Any type when left out |
 | `-AllowNull` | Allows `$null`, which otherwise throws |
 | `-Default` | Makes the argument optional, with this value when it's left out |
 | `-Lazy` | Doesn't evaluate the argument first; see [Lazy Arguments](#lazy-arguments) |
 
 `-ArgumentType` takes one entry per position, and the last entry also applies to any arguments after it. Arguments with a default must come last.
+
+Number types can stand in for each other [when nothing is lost](Template-Syntax.md#types), for values as well as arguments, and the script block always gets the type it asked for. `-Type ([double])` accepts `5`, as `5.0`.
 
 ## Functions
 

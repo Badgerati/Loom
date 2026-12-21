@@ -18,14 +18,27 @@ function ConvertTo-LoomResolver {
         return $null
     }
 
+    # check the first character before testing for a string, array or dictionary, as most expressions aren't any of them
+    $first = $SubExpression[0]
+
     # quoted literal - ie: "foo" or 'bar' - but only when the whole subexpression is one string, so not "a" "b"
-    if (Test-LoomQuoted -Expression $SubExpression) {
+    if ((($first -eq '"') -or ($first -eq "'")) -and (Test-LoomQuoted -Expression $SubExpression)) {
         return New-LoomResolverLiteral -Value (ConvertFrom-LoomQuoted -Expression $SubExpression)
     }
 
-    # integer literal - ie: 123
+    # integer literal - ie: 123 - or a long if it's too big for an int
     if ($SubExpression -match '^\-?\d+$') {
-        return New-LoomResolverLiteral -Value ([int]$SubExpression)
+        $number = 0
+        if ([int]::TryParse($SubExpression, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        $number = [long]0
+        if ([long]::TryParse($SubExpression, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        throw "The whole number '$($SubExpression)' is too big. Write it as a decimal, such as '$($SubExpression).0'."
     }
 
     # double literal - ie: 3.14
@@ -48,7 +61,7 @@ function ConvertTo-LoomResolver {
     }
 
     # array literal - ie: [1, 2, var:count] - each item is an expression of its own, like an argument
-    if (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']') {
+    if (($first -eq '[') -and (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']')) {
         return @{
             Type  = 'Array'
             Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1) -Array)
@@ -56,7 +69,7 @@ function ConvertTo-LoomResolver {
     }
 
     # dictionary literal - ie: <name: "John", age: var:age> - each value is an expression of its own, like an argument
-    if (Test-LoomEnclosed -Expression $SubExpression -Open '<' -Close '>') {
+    if (($first -eq '<') -and (Test-LoomEnclosed -Expression $SubExpression -Open '<' -Close '>')) {
         return @{
             Type  = 'Dictionary'
             Items = @(Split-LoomResolverDictionary -Entries $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1))
@@ -274,23 +287,75 @@ function Invoke-LoomResolver {
         return , $Resolver.Value
     }
 
-    # if it's an array literal, evaluate each item, and check they're all the same type
+    # if it's an array literal, evaluate and check each item - they can't be null, and must all be the same type. a mix of
+    # number types becomes the widest of them, so [1, 2.5] is an array of doubles
     if ($Resolver.Type -ieq 'Array') {
         if ($null -ne $Value) {
             throw 'Cannot provide a value to an array literal.'
         }
 
         $items = [System.Collections.Generic.List[object]]::new()
+        $arrayType = $null
+        $isMixed = $false
+        $hasLong = $false
+
         foreach ($item in $Resolver.Items) {
-            $items.Add((Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata))
+            $itemValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
 
             # the item left the loop's pass, such as with "break()", so there's no array
             if ($null -ne $Context.LoopSignal) {
                 return $null
             }
+
+            # throw for the first item that's wrong, so the rest are never evaluated
+            if ($null -eq $itemValue) {
+                throw "Array item $($items.Count + 1) is null, but array items can't be null."
+            }
+
+            $items.Add($itemValue)
+            $itemType = Get-LoomTypeName -Value $itemValue
+            if ($itemType -eq 'long') {
+                $hasLong = $true
+            }
+
+            if ($null -eq $arrayType) {
+                $arrayType = $itemType
+            }
+            elseif ($itemType -ne $arrayType) {
+                $isMixed = $true
+                $arrayType = Get-LoomWiderNumberType -Left $arrayType -Right $itemType
+                if ($null -eq $arrayType) {
+                    throw "Array items must all be the same type: item $($items.Count) is [$($itemType)], but item 1 is [$(Get-LoomTypeName -Value $items[0])]."
+                }
+            }
         }
 
-        Assert-LoomArrayType -Items $items
+        if (!$isMixed) {
+            return , $items.ToArray()
+        }
+
+        # a cast converts every item at once, but rounds a long that a double can't hold, so those are checked one by one
+        if ($arrayType -eq 'long') {
+            return , [object[]][long[]]$items
+        }
+
+        if (!$hasLong) {
+            return , [object[]][double[]]$items
+        }
+
+        for ($i = 0; $i -lt $items.Count; $i++) {
+            if ($items[$i] -is [double]) {
+                continue
+            }
+
+            $number = ConvertTo-LoomDouble -Value $items[$i]
+            if ($null -eq $number) {
+                throw "Array item $($i + 1) can't be a [double] without losing digits: $($items[$i]). Use 'as:double' to convert it anyway."
+            }
+
+            $items[$i] = $number
+        }
+
         return , $items.ToArray()
     }
 
@@ -358,8 +423,13 @@ function Invoke-LoomResolverAction {
     $Namespace = $found.Namespace.FullName
     $action = $found.Action
 
-    # check access before the action is run, so a blocked action never evaluates its arguments
-    Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
+    # check access before the action is run, so a blocked action never evaluates its arguments - this runs for every action,
+    # so skip the calls when there are no rules at all
+    $access = $Context.Access
+    if (($null -ne $access) -and (($access.Collections.Deny.Count -gt 0) -or ($access.Collections.Approve.Count -gt 0) -or
+            ($access.Namespaces.Deny.Count -gt 0) -or ($access.Namespaces.Approve.Count -gt 0) -or ($access.Actions.Count -gt 0))) {
+        Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
+    }
 
     # error if no action found
     if ($null -eq $action) {
@@ -428,7 +498,7 @@ function Invoke-LoomResolverAction {
                 $Value = $action.ValueType.Default
             }
 
-            Assert-LoomTypeRule -Rule $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
+            $Value = Resolve-LoomTypeRule -Rule $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
         }
     }
 
@@ -473,8 +543,7 @@ function Invoke-LoomResolverAction {
             }
         }
 
-        Assert-LoomTypeRule -Rule $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
-        $values.Add($argumentValue)
+        $values.Add((Resolve-LoomTypeRule -Rule $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"))
     }
 
     # add the defaults of any arguments that weren't supplied
@@ -549,7 +618,7 @@ function Invoke-LoomResolverAction {
 
     # check the output against its rules, unless the action left a loop's pass, such as "break", as then it has none
     if (($null -ne $action.OutputType) -and ($null -eq $Context.LoopSignal)) {
-        Assert-LoomTypeRule -Rule $action.OutputType -Value $output -Description "The '$($actionName)' action output"
+        $null = Resolve-LoomTypeRule -Rule $action.OutputType -Value $output -Description "The '$($actionName)' action output"
     }
 
     return , $output
