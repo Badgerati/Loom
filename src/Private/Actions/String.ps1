@@ -25,7 +25,7 @@ function Register-LoomActionStringFunction {
     $stringOutput = New-LoomOutputType -Type ([string])
 
     Add-LoomAction @Parameters -Name 'random' -OutputType $stringOutput -MaxArguments 2 -ArgumentType @(
-        New-LoomArgumentType -Type ([int]), ([double])
+        New-LoomArgumentType -Type ([int]), ([decimal])
     ) -ScriptBlock {
         # default length is 8
         $minLength = 8
@@ -64,7 +64,7 @@ function Register-LoomActionStringFunction {
     }
 
     Add-LoomAction @Parameters -Name 'newline' -OutputType $stringOutput -MaxArguments 1 -ArgumentType @(
-        New-LoomArgumentType -Type ([int]), ([double]) -Default 1
+        New-LoomArgumentType -Type ([int]), ([decimal]) -Default 1
     ) -ScriptBlock {
         # one line break by default, or a number of them
         $count = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
@@ -104,7 +104,7 @@ function Register-LoomActionStringFilter {
     $countArgument = @{
         MinArguments = 1
         MaxArguments = 1
-        ArgumentType = (New-LoomArgumentType -Type ([int]), ([double]))
+        ArgumentType = (New-LoomArgumentType -Type ([int]), ([decimal]))
     }
 
     Add-LoomAction @Parameters -Name 'upper' -OutputType $stringOutput -ScriptBlock {
@@ -137,7 +137,7 @@ function Register-LoomActionStringFilter {
     }
 
     Add-LoomAction @Parameters -Name 'get' -OutputType $nullableStringOutput -MinArguments 1 -MaxArguments 2 -ArgumentType @(
-        New-LoomArgumentType -Type ([int]), ([double])
+        New-LoomArgumentType -Type ([int]), ([decimal])
         New-LoomArgumentType -Type ([string]) -Lazy -AllowNull
     ) -ScriptBlock {
         $index = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action

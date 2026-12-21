@@ -66,7 +66,7 @@ Describe 'ConvertTo-LoomString' {
     It 'formats other numbers, dates and objects in JSON' {
         $value = [ordered]@{
             long    = [long]5
-            decimal = [decimal]1.5
+            decimal = 1.5d
             nan     = [double]::NaN
             date    = [datetime]::new(2026, 1, 2, 3, 4, 5, [System.DateTimeKind]::Utc)
             object  = [pscustomobject]@{ a = 1 }

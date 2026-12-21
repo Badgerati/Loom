@@ -64,7 +64,7 @@ context's value is used unless this parameter is supplied, in which case it appl
 itself is not changed.
 
 .PARAMETER MaxRangeSize
-The maximum number of items in a range built by "int:range" or "double:range". A range with more items throws an
+The maximum number of items in a range built by "int:range" or "decimal:range". A range with more items throws an
 error. The default is 5000. When a Context is supplied, the
 context's value is used unless this parameter is supplied, in which case it applies to this call only; the context
 itself is not changed.
@@ -352,7 +352,7 @@ The maximum length, in characters, of a string built by actions such as "string:
 "string:random". An action that would build a longer string throws an error. The default is 500000.
 
 .PARAMETER MaxRangeSize
-The maximum number of items in a range built by "int:range" or "double:range". A range with more items throws an
+The maximum number of items in a range built by "int:range" or "decimal:range". A range with more items throws an
 error. The default is 5000.
 
 .PARAMETER MaxIterations

@@ -138,7 +138,7 @@ Accept wildcard characters: False
 ```
 
 ### -MaxRangeSize
-The maximum number of items in a range built by "int:range" or "double:range".
+The maximum number of items in a range built by "int:range" or "decimal:range".
 A range with more items throws an
 error.
 The default is 5000.

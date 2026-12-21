@@ -40,8 +40,8 @@ function Register-LoomActionIsFilter {
         return $Loom.Value -is [long]
     }
 
-    Add-LoomAction @Parameters -Name 'double' -OutputType $boolOutput -ScriptBlock {
-        return $Loom.Value -is [double]
+    Add-LoomAction @Parameters -Name 'decimal' -OutputType $boolOutput -ScriptBlock {
+        return Test-LoomDecimal -Value $Loom.Value
     }
 
     Add-LoomAction @Parameters -Name 'array' -OutputType $boolOutput -ScriptBlock {

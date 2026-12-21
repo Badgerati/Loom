@@ -92,7 +92,7 @@ nav:
           - string: Tutorials/Namespaces/String.md
           - int: Tutorials/Namespaces/Int.md
           - long: Tutorials/Namespaces/Long.md
-          - double: Tutorials/Namespaces/Double.md
+          - decimal: Tutorials/Namespaces/Decimal.md
           - bool: Tutorials/Namespaces/Bool.md
           - array: Tutorials/Namespaces/Array.md
           - dict: Tutorials/Namespaces/Dict.md

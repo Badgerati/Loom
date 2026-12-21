@@ -87,7 +87,7 @@ $text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomValueTy
 
 `-ArgumentType` takes one entry per position, and the last entry also applies to any arguments after it. Arguments with a default must come last.
 
-Number types can stand in for each other [when nothing is lost](Template-Syntax.md#types), for values as well as arguments, and the script block always gets the type it asked for. `-Type ([double])` accepts `5`, as `5.0`.
+Number types can [stand in for each other](Template-Syntax.md#types), for values as well as arguments, and the script block always gets the type it asked for. Decimals in a template are a `[decimal]`; use `-Type ([double])` if your script needs a `[double]` instead.
 
 ## Functions
 

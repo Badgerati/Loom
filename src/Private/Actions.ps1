@@ -5,9 +5,9 @@ function ConvertTo-LoomNumber {
         $Value
     )
 
-    # any number, or text holding one, as a double - or null if it isn't one. bools are 1 or 0
+    # any number, or text holding one, as a decimal - or null if it isn't one, or doesn't fit. bools are 1 or 0
     if (($Value -is [bool]) -or ($Value -is [enum]) -or (Test-LoomNumber -Value $Value)) {
-        return [System.Convert]::ToDouble($Value)
+        return ConvertTo-LoomDecimal -Value $Value
     }
 
     if ($Value -isnot [string]) {
@@ -15,14 +15,8 @@ function ConvertTo-LoomNumber {
     }
 
     # digits, with an optional sign, decimals and exponent. a cast also takes "1kb" in PowerShell 7, and "1,5" as 15
-    $number = 0.0
-    $style = [System.Globalization.NumberStyles]::Float
-    if (![double]::TryParse($Value, $style, [cultureinfo]::InvariantCulture, [ref]$number)) {
-        return $null
-    }
-
-    # PowerShell 7 parses numbers too big for a double as infinity, where 5.1 doesn't parse them
-    if ([double]::IsNaN($number) -or [double]::IsInfinity($number)) {
+    $number = [decimal]0
+    if (![decimal]::TryParse($Value, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number)) {
         return $null
     }
 
@@ -166,8 +160,9 @@ function Get-LoomTypeName {
         return 'long'
     }
 
-    if ($Value -is [double]) {
-        return 'double'
+    # one type to a template, as values from PowerShell are usually doubles
+    if (Test-LoomDecimal -Value $Value) {
+        return 'decimal'
     }
 
     if ($Value -is [bool]) {
@@ -219,7 +214,7 @@ function Get-LoomWiderNumberType {
     )
 
     # the type that can hold both, by the names from Get-LoomTypeName - or null if either isn't a number type
-    $types = @('int', 'long', 'double')
+    $types = @('int', 'long', 'decimal')
     $leftIndex = $types.IndexOf($Left)
     $rightIndex = $types.IndexOf($Right)
 
@@ -230,21 +225,90 @@ function Get-LoomWiderNumberType {
     return $types[[math]::Max($leftIndex, $rightIndex)]
 }
 
-function ConvertTo-LoomDouble {
+function Test-LoomDecimal {
     param(
-        # an [int] or [long]
+        [Parameter()]
+        [object]
+        $Value
+    )
+
+    # is it a number that can have decimals? to a template these are all "decimal", though its own are always [decimal]
+    return (($Value -is [decimal]) -or ($Value -is [double]) -or ($Value -is [single]))
+}
+
+function ConvertTo-LoomDecimal {
+    param(
+        # any number
         [Parameter(Mandatory = $true)]
         [object]
         $Value
     )
 
-    # null if it would lose digits, as a double can't hold every whole number past 2^53 - checked by converting it back
-    $number = [double]$Value
-    if (($Value -is [long]) -and ([bigint]$number -ne [bigint]$Value)) {
+    # null if it doesn't fit: too big, too close to zero, NaN or infinity
+    if ($Value -is [decimal]) {
+        return $Value
+    }
+
+    $isDouble = $Value -is [double]
+    if (!$isDouble -and ($Value -isnot [single])) {
+        return [System.Convert]::ToDecimal($Value)
+    }
+
+    if ([double]::IsNaN($Value) -or [double]::IsInfinity($Value)) {
+        return $null
+    }
+
+    # a double holds every whole number up to 2^53
+    if ($isDouble -and ([math]::Abs($Value) -le 9007199254740992) -and ([math]::Truncate($Value) -eq $Value)) {
+        return [decimal][long]$Value
+    }
+
+    # otherwise, only its first 15 digits are reliable, or 7 for a single. go through text to drop the rest, as a cast
+    # keeps them in PowerShell 7, so 0.1 would be 0.1000000000000000055511151231
+    $format = if ($isDouble) { 'G15' } else { 'G7' }
+    $invariant = [cultureinfo]::InvariantCulture
+    $number = [decimal]0
+    if (![decimal]::TryParse($Value.ToString($format, $invariant), [System.Globalization.NumberStyles]::Float, $invariant, [ref]$number)) {
+        return $null
+    }
+
+    if (($number -eq 0) -and ($Value -ne 0)) {
         return $null
     }
 
     return $number
+}
+
+function Invoke-LoomDecimalOperation {
+    param(
+        [Parameter(Mandatory = $true)]
+        [decimal]
+        $Left,
+
+        [Parameter(Mandatory = $true)]
+        [decimal]
+        $Right,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Add', 'Subtract', 'Multiply', 'Divide')]
+        [string]
+        $Operation,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $ActionName
+    )
+
+    try {
+        return [decimal]::$Operation($Left, $Right)
+    }
+    catch {
+        if ($null -eq (Get-LoomInnerException -Exception $_.Exception -Type ([System.OverflowException]))) {
+            throw
+        }
+
+        throw "The '$($ActionName)' action result doesn't fit in a [decimal]."
+    }
 }
 
 function ConvertTo-LoomInt {
@@ -304,13 +368,13 @@ function ConvertTo-LoomCount {
         $ActionName
     )
 
-    # a count, length or position given as an [int] or [double] - any remainder is dropped, as in int:divide
+    # a count, length or position given as an [int] or [decimal] - any remainder is dropped, as in int:divide
     if ($Value -is [int]) {
         return $Value
     }
 
     $count = [math]::Truncate($Value)
-    if ([double]::IsNaN($count) -or ($count -gt [int]::MaxValue) -or ($count -lt [int]::MinValue)) {
+    if (($count -gt [int]::MaxValue) -or ($count -lt [int]::MinValue)) {
         throw "The '$($ActionName)' action argument doesn't fit in an [int]: $($Value)."
     }
 
@@ -338,24 +402,8 @@ function Get-LoomRange {
         $ActionName
     )
 
-    # worked out as decimals, which hold every [long], and don't build up rounding errors like doubles: these add
-    # stray digits, or lose the last item. a double is converted through its 15 reliable digits as text, as PowerShell 7
-    # otherwise keeps its rounding error
-    $invariant = [cultureinfo]::InvariantCulture
-    try {
-        $values = @(foreach ($argument in $Arguments) {
-                if ($argument -is [double]) {
-                    [decimal]::Parse($argument.ToString('G15', $invariant), [System.Globalization.NumberStyles]::Float, $invariant)
-                }
-                else {
-                    [decimal]$argument
-                }
-            })
-    }
-    catch {
-        throw "The '$($ActionName)' action arguments are too big for a range."
-    }
-
+    # worked out as decimals, which hold every [long]
+    $values = [decimal[]]$Arguments
     $start = [decimal]1
     $end = $values[0]
     $step = [decimal]1
@@ -384,7 +432,12 @@ function Get-LoomRange {
     # check the size as a double first, as a huge range can be too many items for a decimal
     $size = [math]::Floor(([double]$end - [double]$start) / [double]$step) + 1
     if ($size -lt [int]::MaxValue) {
-        $size = [double]([math]::Floor(($end - $start) / $step) + 1)
+        try {
+            $size = [double]([math]::Floor(($end - $start) / $step) + 1)
+        }
+        catch {
+            throw "The '$($ActionName)' action arguments are too far apart for a range."
+        }
     }
 
     Assert-LoomSizeLimit -Size $size -Context $Context -Kind Range -ActionName $ActionName

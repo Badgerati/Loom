@@ -349,7 +349,7 @@ Describe 'Invoke-Loom' {
 
         It 'throws for items of different types: <Template>' -ForEach @(
             @{ Template = '{{ [1, 2.5, "a"] }}'; Message = 'item 3 is `[string`], but item 1 is `[int`]' }
-            @{ Template = '{{ [2.5, true] }}'; Message = 'item 2 is `[bool`], but item 1 is `[double`]' }
+            @{ Template = '{{ [2.5, true] }}'; Message = 'item 2 is `[bool`], but item 1 is `[decimal`]' }
             @{ Template = '{{ [1, "a"] }}'; Message = 'item 2 is `[string`], but item 1 is `[int`]' }
             @{ Template = '{{ ["a", "b", true] }}'; Message = 'item 3 is `[bool`], but item 1 is `[string`]' }
             @{ Template = '{{ [[1], 1] }}'; Message = 'item 2 is `[int`], but item 1 is `[array`]' }
@@ -359,14 +359,14 @@ Describe 'Invoke-Loom' {
 
         It 'makes mixed numbers the widest type: <Template> is <Expected>' -ForEach @(
             @{ Template = '[1, 2]'; Expected = 'Int32,Int32' }
-            @{ Template = '[1, 2.5]'; Expected = 'Double,Double' }
-            @{ Template = '[2.5, 1]'; Expected = 'Double,Double' }
+            @{ Template = '[1, 2.5]'; Expected = 'Decimal,Decimal' }
+            @{ Template = '[2.5, 1]'; Expected = 'Decimal,Decimal' }
             @{ Template = '[1, 5000000000]'; Expected = 'Int64,Int64' }
             @{ Template = '[5000000000, 1]'; Expected = 'Int64,Int64' }
-            @{ Template = '[1, 5000000000, 2.5]'; Expected = 'Double,Double,Double' }
-            @{ Template = '[2.5, 1, 5000000000]'; Expected = 'Double,Double,Double' }
+            @{ Template = '[1, 5000000000, 2.5]'; Expected = 'Decimal,Decimal,Decimal' }
+            @{ Template = '[2.5, 1, 5000000000]'; Expected = 'Decimal,Decimal,Decimal' }
             @{ Template = '[var:big, int:add(1, 1)]'; Expected = 'Int64,Int64' }
-            @{ Template = '[9007199254740994, 2.5]'; Expected = 'Double,Double' }
+            @{ Template = '[9007199254740994, 2.5]'; Expected = 'Decimal,Decimal' }
 
             # each array is worked out on its own
             @{ Template = '[[1], [2.5]] | array:get(0)'; Expected = 'Int32' }
@@ -386,13 +386,17 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ [1, 5000000000, 2.5] | array:join(" ") }}' | Should-BeString -CaseSensitive '1 5000000000 2.5'
         }
 
-        It 'throws for a long that a double can''t hold: <Template>' -ForEach @(
-            @{ Template = '[9007199254740993, 2.5]'; Index = 1 }
-            @{ Template = '[2.5, 1, 9007199254740993]'; Index = 3 }
-        ) {
-            { Invoke-Loom -Template "{{ $Template }}" } |
-                Should-Throw -ExceptionMessage "Array item $Index can't be a ``[double``] without losing digits: 9007199254740993. Use 'as:double' to convert it anyway."
-            Invoke-Loom -Template '{{ [9007199254740993 | as:double, 2.5] | array:length }}' | Should-BeString -CaseSensitive '2'
+        It 'keeps every digit of a long, and makes doubles decimals' {
+            $context = New-TestContext 'digits'
+            $context | Get-LoomNamespace -Collection 'acme' -Name 'digits' |
+                Register-LoomAction -Name 'type' -Type Filter -ScriptBlock { $Loom.Value.GetType().Name }
+
+            Invoke-Loom -Template '{{ [9007199254740993, 2.5] | array:join(" ") }}' | Should-BeString -CaseSensitive '9007199254740993 2.5'
+            Invoke-Loom -Template '{{ [var:price] | array:get(0) | acme.digits:type }}' -Context $context -Variables @{ price = 9.99 } | Should-BeString -CaseSensitive 'Decimal'
+        }
+
+        It 'throws for a double that a decimal can''t hold' {
+            { Invoke-Loom -Template '{{ [1, var:big] }}' -Variables @{ big = 1e40 } } | Should-Throw -ExceptionMessage "Array item 2 doesn't fit in a ``[decimal``]: 1E+40."
         }
 
         It 'leaves the pass for a break() part-way through an array' {
@@ -1192,8 +1196,8 @@ Describe 'Invoke-Loom' {
             @{ Template = '3.5 | as:int'; Expected = '4' }
             @{ Template = '"1e3" | as:int'; Expected = '1000' }
             @{ Template = 'true | as:int'; Expected = '1' }
-            @{ Template = '"1.5" | as:double'; Expected = '1.5' }
-            @{ Template = '5 | as:double | is:double'; Expected = 'true' }
+            @{ Template = '"1.5" | as:decimal'; Expected = '1.5' }
+            @{ Template = '5 | as:decimal | is:decimal'; Expected = 'true' }
             @{ Template = '" TRUE " | as:bool'; Expected = 'true' }
             @{ Template = '"0" | as:bool'; Expected = 'false' }
             @{ Template = '1.0 | as:bool'; Expected = 'true' }
@@ -1210,8 +1214,8 @@ Describe 'Invoke-Loom' {
             @{ Template = '"1,000" | as:int'; Value = "'1,000'"; Type = 'int'; Default = '0' }
             @{ Template = '99999999999.0 | as:int'; Value = '99999999999'; Type = 'int'; Default = '0' }
             @{ Template = '[5] | as:int'; Value = '`[array`]'; Type = 'int'; Default = '0' }
-            @{ Template = '"1e999" | as:double'; Value = "'1e999'"; Type = 'double'; Default = '0' }
-            @{ Template = 'vars | as:double'; Value = '`[dict`]'; Type = 'double'; Default = '0' }
+            @{ Template = '"1e999" | as:decimal'; Value = "'1e999'"; Type = 'decimal'; Default = '0' }
+            @{ Template = 'vars | as:decimal'; Value = '`[dict`]'; Type = 'decimal'; Default = '0' }
             @{ Template = '"yes" | as:bool'; Value = "'yes'"; Type = 'bool'; Default = 'false' }
             @{ Template = '2 | as:bool'; Value = '2'; Type = 'bool'; Default = 'false' }
             @{ Template = 'null | as:bool'; Value = 'null'; Type = 'bool'; Default = 'false' }
@@ -1222,7 +1226,7 @@ Describe 'Invoke-Loom' {
         It 'uses the default for <Template>' -ForEach @(
             @{ Template = '"abc" | as:int(5)'; Expected = '5' }
             @{ Template = 'null | as:int(8080)'; Expected = '8080' }
-            @{ Template = '"x" | as:double(2) | is:double'; Expected = 'true' }
+            @{ Template = '"x" | as:decimal(2) | is:decimal'; Expected = 'true' }
             @{ Template = 'env:LOOM_NOT_SET | as:bool(false)'; Expected = 'false' }
         ) {
             Invoke-Loom -Template "{{ $Template }}" | Should-BeString -CaseSensitive $Expected
@@ -1245,7 +1249,7 @@ Describe 'Invoke-Loom' {
             $culture = [cultureinfo]::CurrentCulture
             try {
                 [cultureinfo]::CurrentCulture = 'de-DE'
-                Invoke-Loom -Template '{{ "1.5" | as:double | eq(1.5) }}|{{ "1,5" | as:double(0) | eq(0.0) }}' | Should-BeString -CaseSensitive 'true|true'
+                Invoke-Loom -Template '{{ "1.5" | as:decimal | eq(1.5) }}|{{ "1,5" | as:decimal(0) | eq(0.0) }}' | Should-BeString -CaseSensitive 'true|true'
             }
             finally {
                 [cultureinfo]::CurrentCulture = $culture
@@ -1323,14 +1327,14 @@ Describe 'Invoke-Loom' {
             @{ Template = 'var:long | int:add(1) | is:int'; Expected = 'true' }
             @{ Template = '5 | int:add(var:long)'; Expected = '10' }
             @{ Template = '5 | long:add(1) | is:long'; Expected = 'true' }
-            @{ Template = '5 | double:add(1) | is:double'; Expected = 'true' }
-            @{ Template = '5.5 | double:add(var:long)'; Expected = '10.5' }
+            @{ Template = '5 | decimal:add(1) | is:decimal'; Expected = 'true' }
+            @{ Template = '5.5 | decimal:add(var:long)'; Expected = '10.5' }
             @{ Template = '"a" | string:repeat(var:long)'; Expected = 'aaaaa' }
 
             # but the types are still told apart
             @{ Template = 'var:long | is:int'; Expected = 'false' }
             @{ Template = '5 | is:long'; Expected = 'false' }
-            @{ Template = '5 | is:double'; Expected = 'false' }
+            @{ Template = '5 | is:decimal'; Expected = 'false' }
 
             # literals too big for an int
             @{ Template = '5000000000 | is:long'; Expected = 'true' }
@@ -1342,7 +1346,7 @@ Describe 'Invoke-Loom' {
             @{ Template = 'string:random(4.7) | string:length'; Expected = '4' }
             @{ Template = '"abc" | string:get(1.9)'; Expected = 'b' }
             @{ Template = '[1, 2, 3] | array:get(1.9)'; Expected = '2' }
-            @{ Template = '1.25 | double:round(1.9) | eq(1.2)'; Expected = 'true' }
+            @{ Template = '1.25 | decimal:round(1.9) | eq(1.2)'; Expected = 'true' }
 
             @{ Template = '7 | int:divide(2)'; Expected = '3' }
             @{ Template = '-7 | int:divide(2)'; Expected = '-3' }
@@ -1365,10 +1369,8 @@ Describe 'Invoke-Loom' {
 
         It 'throws for <Template>' -ForEach @(
             @{ Template = 'var:big | int:add(1)'; Message = 'The ''int:add'' action value must be `[int`], but got `[long`]. 5000000000 doesn''t fit in an `[int`].' }
-            @{ Template = '1 | int:add(1.5)'; Message = 'The ''int:add'' action argument 1 must be `[int`], but got `[double`].' }
-            @{ Template = '1.5 | double:add(9007199254740993)'; Message = 'The ''double:add'' action argument 1 must be `[double`], but got `[long`]. 9007199254740993 would lose digits as a `[double`]. Use ''as:double'' to convert it anyway.' }
-            @{ Template = 'var:max | double:add(1)'; Message = 'The ''double:add'' action value must be `[double`], but got `[long`]. 9223372036854775807 would lose digits as a `[double`]. Use ''as:double'' to convert it anyway.' }
-            @{ Template = '1.5 | long:add(1)'; Message = 'The ''long:add'' action value must be `[long`], but got `[double`].' }
+            @{ Template = '1 | int:add(1.5)'; Message = 'The ''int:add'' action argument 1 must be `[int`], but got `[decimal`].' }
+            @{ Template = '1.5 | long:add(1)'; Message = 'The ''long:add'' action value must be `[long`], but got `[decimal`].' }
             @{ Template = '"a" | string:repeat(var:big)'; Message = 'The ''string:repeat'' action argument doesn''t fit in an `[int`]: 5000000000.' }
             @{ Template = '2147483647 | int:add(1)'; Message = 'The ''int:add'' action result is too big for an `[int`]: 2147483648. Use ''long:add'' for bigger numbers.' }
             @{ Template = 'var:max | long:add(1)'; Message = 'The ''long:add'' action result is too big for a `[long`]: 9223372036854775808.' }
@@ -1386,10 +1388,94 @@ Describe 'Invoke-Loom' {
             $context = New-TestContext 'custom'
             $namespace = $context | Get-LoomNamespace -Collection 'acme' -Name 'custom'
             $namespace | Register-LoomAction -Name 'type' -Type Filter -ValueType (New-LoomValueType -Type ([double])) -ScriptBlock { $Loom.Value.GetType().Name }
-            $namespace | Register-LoomAction -Name 'out' -Type Function -OutputType (New-LoomOutputType -Type ([double])) -ScriptBlock { 5 }
+            $namespace | Register-LoomAction -Name 'out' -Type Function -OutputType (New-LoomOutputType -Type ([decimal])) -ScriptBlock { 5 }
 
             Invoke-Loom -Template '{{ 5 | acme.custom:type }}' -Context $context | Should-BeString -CaseSensitive 'Double'
-            { Invoke-Loom -Template '{{ acme.custom:out }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:out' action output must be ``[double``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ acme.custom:out }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:out' action output must be ``[decimal``], but got ``[int``]."
+        }
+    }
+
+    Context 'Decimals' {
+        BeforeAll {
+            $variables = @{
+                double  = 9.99
+                decimal = 9.99d
+                single  = [single]9.99
+                json    = ('{ "price": 9.99 }' | ConvertFrom-Json).price
+                sum     = 0.1 + 0.2
+                whole   = 9007199254740991.0
+                max     = [long]::MaxValue
+                big     = 1e40
+                nan     = [double]::NaN
+                small   = 1e-30
+                prices  = @(1.5, 2.50d, 1e-7)
+                dict    = [ordered]@{ a = 1.10d; b = 9.99; c = 0.1 + 0.2; d = 1e40 }
+            }
+        }
+
+        It 'gives <Expected> for <Template>' -ForEach @(
+            @{ Template = '0.1 | decimal:add(0.2) | eq(0.3)'; Expected = 'true' }
+            @{ Template = 'var:max | decimal:add(1)'; Expected = '9223372036854775808' }
+            @{ Template = 'var:whole | decimal:add(1)'; Expected = '9007199254740992' }
+            @{ Template = '1.0 | decimal:divide(3)'; Expected = '0.3333333333333333333333333333' }
+            @{ Template = '0.1234567890123456789012345678'; Expected = '0.1234567890123456789012345678' }
+
+            # doubles are decimals too, however they arrive
+            @{ Template = 'var:double | is:decimal'; Expected = 'true' }
+            @{ Template = 'var:decimal | is:decimal'; Expected = 'true' }
+            @{ Template = 'var:json | decimal:add(1)'; Expected = '10.99' }
+            @{ Template = 'var:single | decimal:add(1)'; Expected = '10.99' }
+            @{ Template = 'var:double | eq(var:decimal)'; Expected = 'true' }
+            @{ Template = 'var:decimal | eq(9.99)'; Expected = 'true' }
+            @{ Template = 'var:sum | eq(0.3)'; Expected = 'true' }
+            @{ Template = 'var:sum | le(0.3)'; Expected = 'true' }
+            @{ Template = 'var:double | between(9.99, 9.99)'; Expected = 'true' }
+            @{ Template = 'var:prices | array:contains(1.5)'; Expected = 'true' }
+            @{ Template = '[1.5, 2.5] | array:contains(var:sum)'; Expected = 'false' }
+
+            # trailing zeros aren't output, and no exponents
+            @{ Template = '1.0'; Expected = '1' }
+            @{ Template = '2.50 | dec:multiply(2)'; Expected = '5' }
+            @{ Template = 'var:prices | array:join(" ")'; Expected = '1.5 2.5 0.0000001' }
+            @{ Template = 'var:dict'; Expected = '{"a":1.1,"b":9.99,"c":0.3,"d":1E+40}' }
+
+            # a double that doesn't fit can still be output and compared
+            @{ Template = 'var:big'; Expected = '1E+40' }
+            @{ Template = 'var:small'; Expected = '1E-30' }
+            @{ Template = 'var:big | gt(5)'; Expected = 'true' }
+        ) {
+            Invoke-Loom -Template "{{ $Template }}" -Variables $variables | Should-BeString -CaseSensitive $Expected
+        }
+
+        It 'throws for <Template>' -ForEach @(
+            @{ Template = 'var:big | decimal:add(1)'; Message = 'The ''decimal:add'' action value doesn''t fit in a `[decimal`]: 1E+40.' }
+            @{ Template = '1 | decimal:add(var:nan)'; Message = 'The ''decimal:add'' action argument 1 doesn''t fit in a `[decimal`]: NaN.' }
+            @{ Template = 'var:small | decimal:add(1)'; Message = 'The ''decimal:add'' action value doesn''t fit in a `[decimal`]: 1E-30.' }
+            @{ Template = '79228162514264337593543950335.0 | decimal:multiply(2)'; Message = 'The ''decimal:multiply'' action result doesn''t fit in a `[decimal`].' }
+            @{ Template = '1.5 | decimal:round(29)'; Message = 'The ''decimal:round'' action digits must be between 0 and 28.' }
+            @{ Template = 'decimal:range(-70000000000000000000000000000.0, 70000000000000000000000000000.0, 70000000000000000000000000000.0)'; Message = 'The ''decimal:range'' action arguments are too far apart for a range.' }
+        ) {
+            { Invoke-Loom -Template "{{ $Template }}" -Variables $variables } | Should-Throw -ExceptionMessage $Message
+        }
+
+        It 'uses "." whatever the culture' {
+            $culture = [cultureinfo]::CurrentCulture
+            try {
+                [cultureinfo]::CurrentCulture = [cultureinfo]'de-DE'
+                Invoke-Loom -Template '{{ var:double }} {{ 1.5 }} {{ [1.5, 2.5] | array:join(" ") }}' -Variables @{ double = 9.99 } | Should-BeString -CaseSensitive '9.99 1.5 1.5 2.5'
+            }
+            finally {
+                [cultureinfo]::CurrentCulture = $culture
+            }
+        }
+
+        It 'lets a custom action take and return doubles' {
+            $context = New-TestContext 'doubles'
+            $namespace = $context | Get-LoomNamespace -Collection 'acme' -Name 'doubles'
+            $namespace | Register-LoomAction -Name 'type' -Type Filter -ValueType (New-LoomValueType -Type ([double])) -ScriptBlock { $Loom.Value.GetType().Name }
+            $namespace | Register-LoomAction -Name 'half' -Type Function -OutputType (New-LoomOutputType -Type ([decimal])) -ScriptBlock { 0.5 }
+
+            Invoke-Loom -Template '{{ 1.5 | acme.doubles:type }} {{ acme.doubles:half | decimal:add(1) }}' -Context $context | Should-BeString -CaseSensitive 'Double 1.5'
         }
     }
 
@@ -1404,24 +1490,24 @@ Describe 'Invoke-Loom' {
         }
 
         It 'has no rounding errors in <Template>' -ForEach @(
-            @{ Template = 'double:range(1.5, 3.5)'; Expected = '[1.5, 2.5, 3.5]' }
-            @{ Template = 'double:range(1.5, 3.5, 0.6)'; Expected = '[1.5, 2.1, 2.7, 3.3]' }
-            @{ Template = 'double:range(0, 0.5, 0.1)'; Expected = '[0.0, 0.1, 0.2, 0.3, 0.4, 0.5]' }
-            @{ Template = 'double:range(0.3, 0, -0.1)'; Expected = '[0.3, 0.2, 0.1, 0.0]' }
+            @{ Template = 'decimal:range(1.5, 3.5)'; Expected = '[1.5, 2.5, 3.5]' }
+            @{ Template = 'decimal:range(1.5, 3.5, 0.6)'; Expected = '[1.5, 2.1, 2.7, 3.3]' }
+            @{ Template = 'decimal:range(0, 0.5, 0.1)'; Expected = '[0.0, 0.1, 0.2, 0.3, 0.4, 0.5]' }
+            @{ Template = 'decimal:range(0.3, 0, -0.1)'; Expected = '[0.3, 0.2, 0.1, 0.0]' }
         ) {
             Invoke-Loom -Template "{{ $Template | eq($Expected) }}" | Should-BeString -CaseSensitive 'true'
         }
 
         It 'returns items of its own type' {
-            Invoke-Loom -Template '{{ int:range(2) | array:get(0) | is:int }}|{{ long:range(2) | array:get(0) | is:long }}|{{ double:range(2) | array:get(0) | is:double }}' | Should-BeString -CaseSensitive 'true|true|true'
+            Invoke-Loom -Template '{{ int:range(2) | array:get(0) | is:int }}|{{ long:range(2) | array:get(0) | is:long }}|{{ decimal:range(2) | array:get(0) | is:decimal }}' | Should-BeString -CaseSensitive 'true|true|true'
         }
 
         It 'throws for <Template>' -ForEach @(
             @{ Template = 'int:range(1, 5, 0)'; Message = "The 'int:range' action step can't be zero." }
             @{ Template = 'int:range(5, 1)'; Message = "The 'int:range' action start value must be less than or equal to the end value." }
             @{ Template = 'int:range(1, 5, -1)'; Message = "The 'int:range' action start value must be greater than or equal to the end value, as the step is negative." }
-            @{ Template = 'double:range(0, 1000, 0.1)'; Message = "The 'double:range' action result would be 10001 items, over the limit of 5000." }
-            @{ Template = 'double:range(0, 100000000000000000000000000000000000.0)'; Message = "The 'double:range' action arguments are too big for a range." }
+            @{ Template = 'decimal:range(0, 1000, 0.1)'; Message = "The 'decimal:range' action result would be 10001 items, over the limit of 5000." }
+            @{ Template = 'decimal:range(0, 100000000000000000000000000000000000.0)'; Message = "The number '100000000000000000000000000000000000.0' is too big for a ``[decimal``]." }
         ) {
             { Invoke-Loom -Template "{{ $Template }}" } | Should-Throw -ExceptionMessage $Message
         }
@@ -1606,7 +1692,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for a count that is not an integer' {
-            { Invoke-Loom -Template '{{ str:newline("2") }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument 1 must be ``[int``] or ``[double``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ str:newline("2") }}' } | Should-Throw -ExceptionMessage "The 'string:newline' action argument 1 must be ``[int``] or ``[decimal``], but got ``[string``]."
         }
 
         It 'throws for more than one argument' {
@@ -1634,17 +1720,17 @@ Describe 'Invoke-Loom' {
             Invoke-Loom -Template '{{ "abc" | string:get(5) | isnull }}' | Should-BeString -CaseSensitive 'true'
         }
 
-        It 'double:range returns whole numbers as doubles' {
-            Invoke-Loom -Template '{{ double:range(3) | array:join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
-            Invoke-Loom -Template '{{ double:range(2, 4) | foreach(each:value | is:double) | array:join(",") }}' | Should-BeString -CaseSensitive 'true,true,true'
+        It 'decimal:range returns whole numbers as decimals' {
+            Invoke-Loom -Template '{{ decimal:range(3) | array:join(",") }}' | Should-BeString -CaseSensitive '1,2,3'
+            Invoke-Loom -Template '{{ decimal:range(2, 4) | foreach(each:value | is:decimal) | array:join(",") }}' | Should-BeString -CaseSensitive 'true,true,true'
         }
 
-        It 'double:range items can be used with double actions' {
-            Invoke-Loom -Template '{{ double:range(2) | foreach(each:value | double:add(0.5)) | array:join(",") }}' | Should-BeString -CaseSensitive '1.5,2.5'
+        It 'decimal:range items can be used with decimal actions' {
+            Invoke-Loom -Template '{{ decimal:range(2) | foreach(each:value | decimal:add(0.5)) | array:join(",") }}' | Should-BeString -CaseSensitive '1.5,2.5'
         }
 
-        It 'double:range returns an array for a single item' {
-            Invoke-Loom -Template '{{ double:range(1) | is:array }}' | Should-BeString -CaseSensitive 'true'
+        It 'decimal:range returns an array for a single item' {
+            Invoke-Loom -Template '{{ decimal:range(1) | is:array }}' | Should-BeString -CaseSensitive 'true'
         }
     }
 
@@ -1665,16 +1751,16 @@ Describe 'Invoke-Loom' {
     }
 
     Context 'Random numbers' {
-        It 'double:random stays at or above min and below max' {
+        It 'decimal:random stays at or above min and below max' {
             $context = New-LoomContext
-            $results = 1..200 | ForEach-Object { [double](Invoke-Loom -Template '{{ double:random(1.0, 2.0) }}' -Context $context) }
+            $results = 1..200 | ForEach-Object { [double](Invoke-Loom -Template '{{ decimal:random(1.0, 2.0) }}' -Context $context) }
 
             ($results | Measure-Object -Minimum).Minimum | Should-BeGreaterThanOrEqual 1.0
             ($results | Measure-Object -Maximum).Maximum | Should-BeLessThan 2.0
         }
 
-        It 'double:random returns min when min and max are equal' {
-            Invoke-Loom -Template '{{ double:random(2.5, 2.5) | eq(2.5) }}' | Should-BeString -CaseSensitive 'true'
+        It 'decimal:random returns min when min and max are equal' {
+            Invoke-Loom -Template '{{ decimal:random(2.5, 2.5) | eq(2.5) }}' | Should-BeString -CaseSensitive 'true'
         }
 
         It 'int:random can use the biggest int as its max' {
@@ -1721,9 +1807,9 @@ Describe 'Invoke-Loom' {
             @{ Template = '{{ int:random("5") }}'; Action = 'int:random'; Expected = '`[int`]'; Actual = 'string' }
             @{ Template = '{{ "x" | str:wrap(1) }}'; Action = 'string:wrap'; Expected = '`[string`]'; Actual = 'int' }
             @{ Template = '{{ "x" | str:append(true) }}'; Action = 'string:append'; Expected = '`[string`]'; Actual = 'bool' }
-            @{ Template = '{{ "x" | str:prepend(1.5) }}'; Action = 'string:prepend'; Expected = '`[string`]'; Actual = 'double' }
-            @{ Template = '{{ 1.5 | double:round("1") }}'; Action = 'double:round'; Expected = '`[int`] or `[double`]'; Actual = 'string' }
-            @{ Template = '{{ 1.5 | double:add("1") }}'; Action = 'double:add'; Expected = '`[double`]'; Actual = 'string' }
+            @{ Template = '{{ "x" | str:prepend(1.5) }}'; Action = 'string:prepend'; Expected = '`[string`]'; Actual = 'decimal' }
+            @{ Template = '{{ 1.5 | decimal:round("1") }}'; Action = 'decimal:round'; Expected = '`[int`] or `[decimal`]'; Actual = 'string' }
+            @{ Template = '{{ 1.5 | decimal:add("1") }}'; Action = 'decimal:add'; Expected = '`[decimal`]'; Actual = 'string' }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Action)' action argument 1 must be $($Expected), but got ``[$($Actual)``]."
         }
@@ -1759,8 +1845,8 @@ Describe 'Invoke-Loom' {
             { Invoke-Loom -Template '{{ "abc" | array:length }}' } | Should-Throw -ExceptionMessage "The 'array:length' action value must be ``[array``], but got ``[string``]."
         }
 
-        It 'accepts an int for a double argument' {
-            Invoke-Loom -Template '{{ 1.5 | double:add(1) }}|{{ double:range(1, 3) | array:join(",") }}' | Should-BeString -CaseSensitive '2.5|1,2,3'
+        It 'accepts an int for a decimal argument' {
+            Invoke-Loom -Template '{{ 1.5 | decimal:add(1) }}|{{ decimal:range(1, 3) | array:join(",") }}' | Should-BeString -CaseSensitive '2.5|1,2,3'
         }
     }
 
@@ -1805,7 +1891,7 @@ Describe 'Invoke-Loom' {
 
             $variables = @{
                 long     = [long]5
-                decimal  = [decimal]5
+                decimal  = 5d
                 date     = [datetime]'2026-01-02'
                 day      = [System.DayOfWeek]::Monday
                 list     = [System.Collections.Generic.List[int]]@(1, 2)
@@ -1902,7 +1988,7 @@ Describe 'Invoke-Loom' {
             @{ Name = 'dates'; Low = 'var:old'; High = 'var:new' }
             @{ Name = 'bools'; Low = 'false'; High = 'true' }
         ) {
-            $variables = @{ long = [long]5; decimal = [decimal]5.5; old = [datetime]'2026-01-01'; new = [datetime]'2026-01-02' }
+            $variables = @{ long = [long]5; decimal = 5.5d; old = [datetime]'2026-01-01'; new = [datetime]'2026-01-02' }
             $template = '{{ LOW | lt(HIGH) }}{{ LOW | gt(HIGH) }}{{ LOW | le(LOW) }}{{ LOW | ge(HIGH) }}{{ LOW | between(LOW, HIGH) }}{{ HIGH | between(LOW, LOW) }}'
             Invoke-Loom -Template $template.Replace('LOW', $Low).Replace('HIGH', $High) -Variables $variables | Should-BeString -CaseSensitive 'truefalsetruefalsetruefalse'
         }
@@ -2881,7 +2967,7 @@ Describe 'Invoke-Loom' {
 
         It 'allows ranges up to the default limit of 5000 items' -ForEach @(
             @{ Name = 'int:range'; Template = '{{ int:range(5000) | array:length }}' }
-            @{ Name = 'double:range'; Template = '{{ double:range(5000) | array:length }}' }
+            @{ Name = 'decimal:range'; Template = '{{ decimal:range(5000) | array:length }}' }
             @{ Name = 'int:range'; Template = '{{ int:range(-2499, 2500) | array:length }}' }
         ) {
             Invoke-Loom -Template $Template | Should-BeString -CaseSensitive '5000'
@@ -2889,14 +2975,14 @@ Describe 'Invoke-Loom' {
 
         It 'throws for ranges over the default limit for <Name>' -ForEach @(
             @{ Name = 'int:range'; Template = '{{ int:range(5001) }}'; Size = 5001 }
-            @{ Name = 'double:range'; Template = '{{ double:range(5001) }}'; Size = 5001 }
+            @{ Name = 'decimal:range'; Template = '{{ decimal:range(5001) }}'; Size = 5001 }
             @{ Name = 'int:range'; Template = '{{ int:range(-2500, 2500) }}'; Size = 5001 }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The '$($Name)' action result would be $($Size) items, over the limit of 5000."
         }
 
-        It 'counts double:range items exactly' {
-            Invoke-Loom -Template '{{ double:range(0.5, 2.5) | array:join(",") }}' -MaxRangeSize 3 | Should-BeString -CaseSensitive '0.5,1.5,2.5'
+        It 'counts decimal:range items exactly' {
+            Invoke-Loom -Template '{{ decimal:range(0.5, 2.5) | array:join(",") }}' -MaxRangeSize 3 | Should-BeString -CaseSensitive '0.5,1.5,2.5'
         }
 
         It 'fails quickly for the largest sizes, without building them' -ForEach @(
@@ -3272,7 +3358,7 @@ Describe 'New-LoomContext' {
         (New-LoomContext).Collections.Count | Should-Be 0
     }
 
-    It 'can use the built-in <_> namespace' -ForEach @('core', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is', 'template') {
+    It 'can use the built-in <_> namespace' -ForEach @('core', 'var', 'env', 'each', 'string', 'int', 'decimal', 'bool', 'array', 'dict', 'as', 'is', 'template') {
         # the access functions throw for a namespace that doesn't exist
         $context = New-LoomContext | Deny-LoomNamespace -Namespace $_ -PassThru
         $context.Access.Namespaces.Deny | Should-BeCollection @($_)
@@ -3282,7 +3368,7 @@ Describe 'New-LoomContext' {
         @{ Alias = 'c'; Namespace = 'core' }
         @{ Alias = 'v'; Namespace = 'var' }
         @{ Alias = 'str'; Namespace = 'string' }
-        @{ Alias = 'dbl'; Namespace = 'double' }
+        @{ Alias = 'dec'; Namespace = 'decimal' }
         @{ Alias = 'bl'; Namespace = 'bool' }
         @{ Alias = 'arr'; Namespace = 'array' }
         @{ Alias = 'dct'; Namespace = 'dict' }

@@ -9,13 +9,13 @@ Converts a value to another type. Loom only converts [between number types](../T
 | `as:string` | `[string]` | Arrays become one item per line, and booleans `true` or `false` |
 | `as:int` | `[int]` | Rounds decimals, with halves to the nearest even number |
 | `as:long` | `[long]` | The same, for bigger numbers |
-| `as:double` | `[double]` | |
+| `as:decimal` | `[decimal]` | Up to 28 digits |
 | `as:bool` | `[bool]` | Accepts `true`/`false` (any case) and `1`/`0` |
 | `as:array` | An array | Collections become arrays, `$null` becomes empty, anything else becomes a one-item array |
 
 ## Defaults
 
-`as:int`, `as:long`, `as:double` and `as:bool` throw an error for a value they can't convert, including `null` and an empty string. Give them a default to use instead:
+`as:int`, `as:long`, `as:decimal` and `as:bool` throw an error for a value they can't convert, including `null` and an empty string. Give them a default to use instead:
 
 ```powershell
 '{{ var:port | as:int }}' | Invoke-Loom -Variables @{ port = 'abc' }

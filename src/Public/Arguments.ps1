@@ -15,8 +15,9 @@ The types the argument can be. A value of any one of them is accepted. When omit
 types ([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or
 dictionaries.
 
-A number of another type is converted to the type given when nothing is lost: [int] also accepts a [long] that fits,
-[long] an [int], and [double] either of them. The action always gets the type it asked for.
+A number of another type is converted to the type given: [int] also accepts a [long] that fits, [long] an [int], and
+[decimal] either of them. Decimals in a template are a [decimal], and one can also be asked for as a [double]. The
+action always gets the type it asked for.
 
 .PARAMETER Default
 The value used when the argument isn't supplied. It must match Type, and can be $null only with AllowNull. Arguments
@@ -77,8 +78,9 @@ By default, the value can be any type, but not null.
 The types the value can be. A value of any one of them is accepted. When omitted, any type is accepted. Array types
 ([array], [object[]] or [System.Collections.IEnumerable]) accept any collection, but not strings or dictionaries.
 
-A number of another type is converted to the type given when nothing is lost: [int] also accepts a [long] that fits,
-[long] an [int], and [double] either of them. The action always gets the type it asked for.
+A number of another type is converted to the type given: [int] also accepts a [long] that fits, [long] an [int], and
+[decimal] either of them. Decimals in a template are a [decimal], and one can also be asked for as a [double]. The
+action always gets the type it asked for.
 
 .PARAMETER Default
 The value used when there's no value at all: nothing is piped in, and there are no arguments. It must match Type, and

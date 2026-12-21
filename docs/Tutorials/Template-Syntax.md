@@ -98,7 +98,7 @@ $template | Invoke-Loom -Variables @{ items = @('a', 'b') } -TrimMode Space
 |---|---|---|
 | String | `'text'` or `"text"` | `[string]` |
 | Integer | `42`, `-7` | `[int]`, or `[long]` if it's too big for one |
-| Decimal | `3.14` | `[double]` |
+| Decimal | `3.14` | `[decimal]` |
 | Boolean | `true`, `false` | `[bool]` |
 | Null | `null` | `$null` |
 | Array | `[1, 2, 3]` | `[object[]]` |
@@ -146,7 +146,7 @@ Each item in an array is an expression of its own, so it can be a literal, a var
 ```
 
 - Items must all be the same type, and can't be `null`.
-- Number types can be mixed, and the array uses the widest: any `[double]` makes them all doubles, otherwise any `[long]` makes them all longs. So `[1, 2.5]` is the same as `[1.0, 2.5]`.
+- Number types can be mixed, and the array uses the widest: any decimal makes them all decimals, otherwise any `[long]` makes them all longs. So `[1, 2.5]` is the same as `[1.0, 2.5]`.
 - Arrays can be nested, like `[[1, 2], [3]]`, and are never flattened.
 - Each level counts towards the [nesting depth](#nesting-depth).
 
@@ -218,7 +218,7 @@ There are three kinds of action:
 | `string` | `str` | [Strings](Namespaces/String.md) |
 | `int` | | [Whole numbers](Namespaces/Int.md) |
 | `long` | | [Bigger whole numbers](Namespaces/Long.md) |
-| `double` | `dbl` | [Decimals](Namespaces/Double.md) |
+| `decimal` | `dec` | [Decimals](Namespaces/Decimal.md) |
 | `bool` | `bl` | [Booleans](Namespaces/Bool.md) |
 | `array` | `arr` | [Arrays](Namespaces/Array.md) |
 | `dict` | `dct` | [Dictionaries](Namespaces/Dict.md) |
@@ -251,15 +251,15 @@ Loom is type-strict: values keep their type, and aren't converted for you. `int:
 # 8081
 ```
 
-The exception is number types, when nothing is lost:
+The exception is number types:
 
 | An action for | Also accepts |
 |---|---|
 | `[int]` | A `[long]` that fits |
 | `[long]` | An `[int]` |
-| `[double]` | An `[int]`, or a `[long]` if it can hold every digit |
+| `[decimal]` | An `[int]`, `[long]` or `[double]` |
 
-So `5 | double:add(1.5)` is `6.5`, but `1.5 | int:add(1)` throws. Counts, lengths and positions, such as in `string:repeat` and `array:get`, also accept a `[double]`, and drop its remainder.
+So `5 | decimal:add(1.5)` is `6.5`, but `1.5 | int:add(1)` throws. Counts, lengths and positions, such as in `string:repeat` and `array:get`, also accept a decimal, and drop its remainder.
 
 Use [as](Namespaces/As.md) to convert and [is](Namespaces/Is.md) to check.
 

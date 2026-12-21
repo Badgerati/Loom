@@ -518,7 +518,7 @@ Describe 'Register-LoomAction' {
         It 'accepts any one of several types' {
             $namespace | Register-LoomAction -Name 'thing' -Type Filter -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Arguments[0] }
             Invoke-Loom -Template '{{ "x" | acme.custom:thing(1) }}|{{ "x" | acme.custom:thing(1.5) }}' -Context $context | Should-BeString -CaseSensitive '1|1.5'
-            { Invoke-Loom -Template '{{ "x" | acme.custom:thing("1") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 must be ``[int``] or ``[double``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "x" | acme.custom:thing("1") }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:thing' action argument 1 must be ``[int``] or ``[decimal``], but got ``[string``]."
         }
 
         It 'throws for a null argument, unless it allows null' {
@@ -588,7 +588,7 @@ Describe 'Register-LoomAction' {
         It 'accepts a value of any one of several types' {
             $namespace | Register-LoomAction -Name 'half' -Type Filter -ValueType (New-LoomValueType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value / 2 }
             Invoke-Loom -Template '{{ 5 | acme.custom:half }}|{{ 5.0 | acme.custom:half }}' -Context $context | Should-BeString -CaseSensitive '2.5|2.5'
-            { Invoke-Loom -Template '{{ "5" | acme.custom:half }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:half' action value must be ``[int``] or ``[double``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "5" | acme.custom:half }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:half' action value must be ``[int``] or ``[decimal``], but got ``[string``]."
         }
 
         It 'throws for a null value, unless it allows null' {
@@ -632,7 +632,7 @@ Describe 'Register-LoomAction' {
         It 'accepts output of any one of several types' {
             $namespace | Register-LoomAction -Name 'echo' -Type Filter -OutputType (New-LoomOutputType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value }
             Invoke-Loom -Template '{{ 5 | acme.custom:echo }}|{{ 5.5 | acme.custom:echo }}' -Context $context | Should-BeString -CaseSensitive '5|5.5'
-            { Invoke-Loom -Template '{{ "5" | acme.custom:echo }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:echo' action output must be ``[int``] or ``[double``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "5" | acme.custom:echo }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:echo' action output must be ``[int``] or ``[decimal``], but got ``[string``]."
         }
 
         It 'throws for null output, or none, unless it allows null' {

@@ -4,9 +4,10 @@
 #   the left's type ("10" -gt 9 compares text, and $true -eq 'x' is true). So check the types here first, and only use the
 #   operators on two values of the same kind.
 # - Strings and dictionary keys ignore case, at any depth, unless CaseSensitive is set.
-# - Any two numbers are the same kind, whatever their types. Nothing else is converted.
+# - Any two numbers are the same kind, whatever their types. Doubles are compared as decimals (Get-LoomNumberPair), as
+#   PowerShell compares the two differently in 5.1 and 7. Nothing else is converted.
 # - Test-LoomEqual never throws for a type: values of different kinds aren't equal. Arrays and dictionaries are compared by
-#   what they hold. Test-LoomArrayItem must always agree with it. Ordering (Assert-LoomComparable) does throw, as there's no right answer.
+#   what they hold. Test-LoomArrayItem must always agree with it. Ordering (Get-LoomComparablePair) does throw, as there's no right answer.
 
 function Test-LoomNumber {
     param(
@@ -42,7 +43,35 @@ function Test-LoomSameKind {
     return ((Test-LoomNumber -Value $Left) -and (Test-LoomNumber -Value $Right))
 }
 
-function Assert-LoomComparable {
+function Get-LoomNumberPair {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Left,
+
+        [Parameter(Mandatory = $true)]
+        [object]
+        $Right
+    )
+
+    # both numbers, ready for PowerShell's operators. those are only safe to use directly without a double, which has to
+    # be made a decimal first, so 0.1 and 0.2 add up to 0.3
+    if (($Left -isnot [double]) -and ($Left -isnot [single]) -and ($Right -isnot [double]) -and ($Right -isnot [single])) {
+        return @($Left, $Right)
+    }
+
+    $leftNumber = ConvertTo-LoomDecimal -Value $Left
+    $rightNumber = ConvertTo-LoomDecimal -Value $Right
+
+    # one that a decimal can't hold, such as 1e40 or NaN
+    if (($null -eq $leftNumber) -or ($null -eq $rightNumber)) {
+        return @([double]$Left, [double]$Right)
+    }
+
+    return @($leftNumber, $rightNumber)
+}
+
+function Get-LoomComparablePair {
     param(
         [Parameter(Mandatory = $true)]
         [object]
@@ -61,6 +90,12 @@ function Assert-LoomComparable {
     if (!(Test-LoomSameKind -Left $Left -Right $Right)) {
         throw "The '$($ActionName)' action can't compare [$(Get-LoomTypeName -Value $Left)] with [$(Get-LoomTypeName -Value $Right)]."
     }
+
+    if (Test-LoomNumber -Value $Left) {
+        return Get-LoomNumberPair -Left $Left -Right $Right
+    }
+
+    return @($Left, $Right)
 }
 
 function Test-LoomEqual {
@@ -155,6 +190,11 @@ function Test-LoomEqual {
         return $false
     }
 
+    if (Test-LoomNumber -Value $Left) {
+        $leftNumber, $rightNumber = Get-LoomNumberPair -Left $Left -Right $Right
+        return [bool]($leftNumber -eq $rightNumber)
+    }
+
     if ($CaseSensitive) {
         return [bool]($Left -ceq $Right)
     }
@@ -189,8 +229,17 @@ function Test-LoomArrayItem {
     }
 
     # for a single value, only check the types of items that PowerShell says are equal, as a function call for every item
-    # is slow
+    # is slow - except for doubles, which can't be compared directly
+    $isDouble = (($Value -is [double]) -or ($Value -is [single]))
     foreach ($item in $Items) {
+        if ($isDouble -or ($item -is [double]) -or ($item -is [single])) {
+            if (Test-LoomEqual -Left $item -Right $Value) {
+                return $true
+            }
+
+            continue
+        }
+
         $equal = if ($CaseSensitive) { $item -ceq $Value } else { $item -eq $Value }
         if ($equal -and (Test-LoomSameKind -Left $item -Right $Value)) {
             return $true
