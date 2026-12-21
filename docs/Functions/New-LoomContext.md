@@ -68,7 +68,7 @@ Accept wildcard characters: False
 
 ### -DefaultNamespace
 The namespace to use for actions called without one.
-The default is "loom".
+The default is "core".
 
 ```yaml
 Type: String
@@ -77,7 +77,7 @@ Aliases:
 
 Required: False
 Position: 3
-Default value: Loom
+Default value: Core
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

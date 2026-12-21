@@ -194,7 +194,7 @@ Accept wildcard characters: False
 
 ### -DefaultNamespace
 The namespace to use for actions called without one.
-The default is "loom".
+The default is "core".
 When a Context is supplied, the
 context's default namespace is used unless this parameter is supplied, in which case it applies to this call only;
 the context itself is not changed.
@@ -206,7 +206,7 @@ Aliases:
 
 Required: False
 Position: Named
-Default value: Loom
+Default value: Core
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

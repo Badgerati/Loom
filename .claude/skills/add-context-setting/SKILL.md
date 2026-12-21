@@ -29,7 +29,7 @@ A context setting is a value in `$context.Defaults`, with a parameter of the sam
 - A `Context '<Name>'` block in the `Invoke-Loom` tests: the default behaviour, a supplied value changing it, and invalid values rejected (`Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'`).
 - In `Context 'Context'`: the context's value is used; the `Invoke-Loom` parameter overrides it **without changing the context** (assert `$context.Defaults.<Name>` afterwards); a context with the key removed uses the default.
 - In the `New-LoomContext` tests: the default value, a supplied value, and validation.
-- Verify with `Invoke-Build Check` under `pwsh` (tests and examples in both shells, the analyzer, line endings and docs).
+- Verify with `Invoke-Build Check` under `pwsh` (tests and examples in PowerShell 7, the analyzer, line endings and docs).
 
 ## Docs
 

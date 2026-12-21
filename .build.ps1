@@ -209,42 +209,16 @@ function Install-LoomBuildModule($name, $version) {
     Install-Module @params
 }
 
-function Get-LoomBuildShell {
-    # the shells to check with: this one, and on Windows the other edition too, if it's installed
-    $current = (Get-Process -Id $PID).Path
-    $shells = @($current)
-
-    if (Test-LoomBuildIsWindows) {
-        $other = 'pwsh'
-        if ($PSVersionTable.PSEdition -ieq 'Core') {
-            $other = 'powershell.exe'
-        }
-
-        $command = Get-Command $other -ErrorAction Ignore
-        if ($null -ne $command) {
-            $shells += $command.Source
-        }
-        else {
-            Write-Build Yellow "$($other) isn't installed, so only $($current) is checked."
-        }
-    }
-
-    return , $shells
-}
-
-function Invoke-LoomBuildShell($shell, $script) {
-    # runs the script in a new shell process, and returns its output as text (errors included) and its exit code
+function Invoke-LoomBuildShell($script) {
+    # runs the script in a new process of this shell, and returns its output as text (errors included) and its exit code
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($script))
+    $shell = (Get-Process -Id $PID).Path
     $output = & $shell -NoProfile -NonInteractive -EncodedCommand $encoded 2>&1 | ForEach-Object { "$_" }
 
     return @{
         Output   = @($output)
         ExitCode = $LASTEXITCODE
     }
-}
-
-function Get-LoomBuildShellName($shell) {
-    return [System.IO.Path]::GetFileNameWithoutExtension($shell)
 }
 
 function Get-LoomBuildPipPackageVersion($pip, $name) {
@@ -436,15 +410,14 @@ task CheckDeps {
     Install-LoomBuildModule 'PSScriptAnalyzer' $Versions.PSScriptAnalyzer
 }
 
-# Synopsis: Run every check, printing only a summary and any failures: tests and examples (in both PowerShell editions on Windows), PSScriptAnalyzer, line endings, and the docs build.
+# Synopsis: Run every check, printing only a summary and any failures: tests and examples (in PowerShell 7 only; CI runs the tests in 5.1 too), PSScriptAnalyzer, line endings, and the docs build.
 task Check CheckDeps, DocsHelp, {
     assert ($PSVersionTable.PSEdition -ieq 'Core') 'Run the Check task under pwsh, as the docs build needs PowerShell 7.'
 
     # every check runs, and the task fails at the end if any of them failed
     $failures = [System.Collections.Generic.List[string]]::new()
-    $shells = Get-LoomBuildShell
 
-    # the tests, in a new process per shell. Pester prints nothing; the script prints each failure, then a summary
+    # the tests, in a new process. Pester prints nothing; the script prints each failure, then a summary
     $testScript = @'
 $ErrorActionPreference = 'Stop'
 if (!(Get-Module -Name Pester -ListAvailable | Where-Object { $_.Version -eq [version]'__PESTER__' })) {
@@ -467,24 +440,21 @@ exit ($result.FailedCount + $result.FailedBlocksCount + $result.FailedContainers
 '@
     $testScript = $testScript.Replace('__PESTER__', $Versions.Pester).Replace('__TESTS__', (Join-Path $BuildRoot 'tests').Replace("'", "''"))
 
-    foreach ($shell in $shells) {
-        $name = Get-LoomBuildShellName $shell
-        $result = Invoke-LoomBuildShell $shell $testScript
-        $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Tests ($($name)): $($_)" }
+    $result = Invoke-LoomBuildShell $testScript
+    $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Tests: $($_)" }
 
-        if ($result.ExitCode -ne 0) {
-            # no summary means the script itself failed, so show everything it printed
-            if (!($result.Output | Where-Object { $_ -like '* passed, * failed, * skipped' })) {
-                $result.Output | ForEach-Object { Write-Build Red "Tests ($($name)): $($_)" }
-            }
-
-            $failures.Add("Tests ($($name))")
+    if ($result.ExitCode -ne 0) {
+        # no summary means the script itself failed, so show everything it printed
+        if (!($result.Output | Where-Object { $_ -like '* passed, * failed, * skipped' })) {
+            $result.Output | ForEach-Object { Write-Build Red "Tests: $($_)" }
         }
 
-        Write-Build Green "Tests ($($name)): $(@($result.Output)[-1])"
+        $failures.Add('Tests')
     }
 
-    # the examples, in a new process per shell. Each one's output is discarded, and any error it raises is a failure
+    Write-Build Green "Tests: $(@($result.Output)[-1])"
+
+    # the examples, in a new process. Each one's output is discarded, and any error it raises is a failure
     $exampleScript = @'
 $failed = 0
 $examples = @(Get-ChildItem -Path '__EXAMPLES__' -Filter '*.ps1' | Sort-Object Name)
@@ -507,17 +477,14 @@ exit $failed
 '@
     $exampleScript = $exampleScript.Replace('__EXAMPLES__', (Join-Path $BuildRoot 'examples').Replace("'", "''"))
 
-    foreach ($shell in $shells) {
-        $name = Get-LoomBuildShellName $shell
-        $result = Invoke-LoomBuildShell $shell $exampleScript
-        $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Examples ($($name)): $($_)" }
+    $result = Invoke-LoomBuildShell $exampleScript
+    $result.Output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Build Red "Examples: $($_)" }
 
-        if ($result.ExitCode -ne 0) {
-            $failures.Add("Examples ($($name))")
-        }
-
-        Write-Build Green "Examples ($($name)): $(@($result.Output)[-1])"
+    if ($result.ExitCode -ne 0) {
+        $failures.Add('Examples')
     }
+
+    Write-Build Green "Examples: $(@($result.Output)[-1])"
 
     # PSScriptAnalyzer, with the repository's settings
     Import-Module -Name PSScriptAnalyzer -RequiredVersion $Versions.PSScriptAnalyzer -Force -ErrorAction Stop

@@ -52,7 +52,7 @@ Describe 'Register-LoomCollection' {
     }
 
     It 'adds to a context built by hand' {
-        $context = @{ Variables = @{}; Defaults = @{ Namespace = 'loom' } }
+        $context = @{ Variables = @{}; Defaults = @{ Namespace = 'core' } }
         $context | Register-LoomCollection -Name 'acme'
         $context.Collections.ContainsKey('acme') | Should-BeTrue
     }
@@ -251,7 +251,7 @@ Describe 'Collections in templates' {
     }
 
     It 'can name the built-in collection' {
-        Invoke-Loom -Template '{{ "a" | loom.string:upper }}{{ "b" | LOOM.str:upper }}{{ loom.loom:upper("c") }}{{ loom.var:x | loom.loom:default("D") }}' | Should-BeString -CaseSensitive 'ABCD'
+        Invoke-Loom -Template '{{ "a" | loom.string:upper }}{{ "b" | LOOM.str:upper }}{{ loom.core:upper("c") }}{{ loom.var:x | loom.core:default("D") }}' | Should-BeString -CaseSensitive 'ABCD'
     }
 
     It 'can be used in arguments, arrays and dictionaries' {
@@ -651,10 +651,10 @@ Describe 'Extending' {
             Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
         }
 
-        It 'can replace a loom action' {
-            $context | Get-LoomCollection -Name 'v2' | Register-LoomNamespace -Name 'loom'
-            Add-TestAction -Context $context -Collection 'v2' -Namespace 'loom' -Name 'upper', 'default'
-            Invoke-Loom -Template '{{ "a" | upper }},{{ "B" | lower }}' -Context $context | Should-BeString -CaseSensitive 'v2.loom:upper,b'
+        It 'can replace a core action' {
+            $context | Get-LoomCollection -Name 'v2' | Register-LoomNamespace -Name 'core'
+            Add-TestAction -Context $context -Collection 'v2' -Namespace 'core' -Name 'upper', 'default'
+            Invoke-Loom -Template '{{ "a" | upper }},{{ "B" | lower }}' -Context $context | Should-BeString -CaseSensitive 'v2.core:upper,b'
             { Invoke-Loom -Template '{{ var:missing | default }}' -Context $context } | Should-Throw -ExceptionMessage "Variable 'missing' doesn't exist.*"
         }
 
@@ -821,7 +821,7 @@ Describe 'DefaultCollection' {
 
     It "doesn't fall back to the built-in actions, but suggests them" {
         { Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.string'. Did you mean 'loom.string'?"
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.loom'. Did you mean 'loom.loom'?"
+        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context -DefaultCollection 'acme' } | Should-Throw -ExceptionMessage "Unknown namespace: 'acme.core'. Did you mean 'loom.core'?"
     }
 
     It 'applies to the context, unless overridden for one call' {

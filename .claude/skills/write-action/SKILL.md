@@ -39,9 +39,9 @@ Add-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Argument
 - Use `Test-LoomArray` for "is this an array" (true for collections, not strings or dictionaries).
 - **Regex:** match through `Test-LoomRegexMatch` (`src/Private/Actions.ps1`), never `[regex]` or `-match` directly. `Defaults.RegexTimeout` (milliseconds, default 1000) is one budget across all values, and templates can't set it.
 - **Size limits:** when the output's size comes from an argument (`string:repeat`, `string:indent`, `string:random`, `int:range`, `double:range`), call `Assert-LoomSizeLimit` with the calculated size **before** building anything, using `[double]` arithmetic so it can't overflow. `-Kind String` checks `Defaults.MaxStringLength` (default 500000); `-Kind Range` checks `Defaults.MaxRangeSize` (default 5000). Counts must also be zero or more.
-- **Errors for the template's author** (like `loom:throw`) go through `Invoke-LoomThrow`, which gives the `LoomTemplateThrow` error ID. Other errors are a plain `throw` with a message.
+- **Errors for the template's author** (like `core:throw`) go through `Invoke-LoomThrow`, which gives the `LoomTemplateThrow` error ID. Other errors are a plain `throw` with a message.
 - **Access:** actions run through `Invoke-LoomResolverAction` are access-checked for you. If you dispatch to another action yourself, use `Resolve-LoomActionByType` (below), which skips the check as internal routing; don't add another dispatch path without a check (see the header of `src/Private/Access.ps1`).
-- To pass the work to the namespace that matches the value's type (as the generic `loom` filters do), call `Resolve-LoomActionByType -Name '<name>' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context`. It passes the values on without evaluating them again, and skips access checks. Declare the router's arguments with `-AllowNull` and no `-Type`, so the target action's rules give the error.
+- To pass the work to the namespace that matches the value's type (as the generic `core` filters do), call `Resolve-LoomActionByType -Name '<name>' -Value $Loom.Value -ArgumentValues $Loom.Arguments -Context $Loom.Context`. It passes the values on without evaluating them again, and skips access checks. Declare the router's arguments with `-AllowNull` and no `-Type`, so the target action's rules give the error.
 
 ## A new namespace
 
@@ -57,6 +57,6 @@ Add-LoomAction @Parameters -Name 'pad' -MinArguments 1 -MaxArguments 2 -Argument
   - each argument's type and null errors;
   - any defaults;
   - your own range errors.
-- Verify with `Invoke-Build Check` under `pwsh` (tests and examples in both shells, the analyzer, line endings and docs).
+- Verify with `Invoke-Build Check` under `pwsh` (tests and examples in PowerShell 7, the analyzer, line endings and docs).
 - Document the action on its namespace page in `docs/Tutorials/Namespaces/`, with a run-checked example.
 - For a change to how custom actions are written, update `docs/Tutorials/Custom-Actions.md`, `examples/Custom-Actions.ps1`, and the `Register-LoomAction`, `New-LoomArgumentType` and `Invoke-LoomArgument` help.

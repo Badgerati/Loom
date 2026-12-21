@@ -25,7 +25,7 @@ For "env" and "var" it's the name of the environment variable or variable, such 
 "env:PATH".
 Names can use wildcards, such as "*TOKEN*", and are matched without case.
 
-Rules apply to what templates write: denying "string:upper" doesn't stop the generic "loom:upper" from passing a
+Rules apply to what templates write: denying "string:upper" doesn't stop the generic "core:upper" from passing a
 string to it, so deny both to block it completely.
 
 The namespace must already be registered, and an alias can be used in place of its name.

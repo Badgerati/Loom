@@ -41,7 +41,7 @@ collection, "string:upper" means its "string" namespace, and "upper" means its D
 value overrides the context's default collection for this call only; the context itself is not changed.
 
 .PARAMETER DefaultNamespace
-The namespace to use for actions called without one. The default is "loom". When a Context is supplied, the
+The namespace to use for actions called without one. The default is "core". When a Context is supplied, the
 context's default namespace is used unless this parameter is supplied, in which case it applies to this call only;
 the context itself is not changed.
 
@@ -157,7 +157,7 @@ function Invoke-Loom {
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string]
-        $DefaultNamespace = 'loom',
+        $DefaultNamespace = 'core',
 
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]
@@ -337,7 +337,7 @@ collection, "string:upper" means its "string" namespace, and "upper" means its D
 "loom", built-in actions then need their full name, such as "loom.string:upper".
 
 .PARAMETER DefaultNamespace
-The namespace to use for actions called without one. The default is "loom".
+The namespace to use for actions called without one. The default is "core".
 
 .PARAMETER Depth
 The maximum nesting depth of arguments in an expression. For example, "upper(var:name)" has a depth of 1, and
@@ -395,7 +395,7 @@ function New-LoomContext {
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string]
-        $DefaultNamespace = 'loom',
+        $DefaultNamespace = 'core',
 
         [Parameter()]
         [ValidateRange(1, [int]::MaxValue)]

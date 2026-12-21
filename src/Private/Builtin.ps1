@@ -26,7 +26,7 @@ function Register-LoomActionInbuilt {
         $Collection
     )
 
-    Register-LoomActionLoom -Collection $Collection
+    Register-LoomActionCore -Collection $Collection
     Register-LoomActionEach -Collection $Collection
     Register-LoomActionVar -Collection $Collection
     Register-LoomActionEnv -Collection $Collection

@@ -1,6 +1,6 @@
 # Logic
 
-These actions are all in the default `loom` namespace, so they don't need a prefix. The examples use:
+These actions are all in the default `core` namespace, so they don't need a prefix. The examples use:
 
 ```powershell
 $variables = @{ count = 7; env = 'prod'; flag = $true; empty = '' }
@@ -70,7 +70,7 @@ The default is optional, and only evaluated when no case matches. Without one, a
 
 ```powershell
 '{{ var:env | switch(<dev: "Development", prod: "Production">) }}' | Invoke-Loom -Variables @{ env = 'qa' }
-# The 'loom:switch' action has no case for 'qa', and no default.
+# The 'core:switch' action has no case for 'qa', and no default.
 ```
 
 Use [throw](#errors) as the default for your own error:
