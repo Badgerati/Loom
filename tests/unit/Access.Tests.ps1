@@ -144,21 +144,21 @@ Describe 'Collection access rules' {
         $context = New-LoomContext
         $context.Access = @{ Actions = @{} }
         Invoke-Loom -Template '{{ "a" | upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
-        $context | Deny-LoomNamespace -Namespace 'loom'
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:upper' is not allowed."
+        $context | Deny-LoomNamespace -Namespace 'core'
+        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:upper' is not allowed."
     }
 }
 
 Describe 'Approve-LoomNamespace' {
     It 'allows only approved namespaces' {
-        $context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom', 'string' -PassThru
+        $context = New-LoomContext | Approve-LoomNamespace -Namespace 'core', 'string' -PassThru
         Invoke-Loom -Template '{{ "a" | string:upper }}' -Context $context | Should-BeString -CaseSensitive 'A'
         { Invoke-Loom -Template '{{ int:add(1, 2) }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'int:add' is not allowed."
     }
 
     It 'applies to the default namespace' {
         $context = New-LoomContext | Approve-LoomNamespace -Namespace 'string' -PassThru
-        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:upper' is not allowed."
+        { Invoke-Loom -Template '{{ "a" | upper }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:upper' is not allowed."
     }
 
     It 'accepts an alias, and stores the namespace name' {
@@ -169,21 +169,21 @@ Describe 'Approve-LoomNamespace' {
 
     It 'adds to the list over several calls, without duplicates' {
         $context = New-LoomContext
-        $context | Approve-LoomNamespace -Namespace 'loom'
-        $context | Approve-LoomNamespace -Namespace 'l', 'var', 'LOOM'
-        $context.Access.Namespaces.Approve | Should-BeCollection @('loom', 'var')
+        $context | Approve-LoomNamespace -Namespace 'core'
+        $context | Approve-LoomNamespace -Namespace 'c', 'var', 'CORE'
+        $context.Access.Namespaces.Approve | Should-BeCollection @('core', 'var')
     }
 
     It 'throws for an unknown namespace, without changing the context' {
         $context = New-LoomContext
-        { $context | Approve-LoomNamespace -Namespace 'loom', 'unknown' } | Should-Throw -ExceptionMessage "Unknown namespace: 'unknown'"
+        { $context | Approve-LoomNamespace -Namespace 'core', 'unknown' } | Should-Throw -ExceptionMessage "Unknown namespace: 'unknown'"
         $context.Access.Namespaces.Approve.Count | Should-Be 0
     }
 
     It 'returns the context only with -PassThru' {
         $context = New-LoomContext
-        $context | Approve-LoomNamespace -Namespace 'loom' | Should-BeNull
-        $context | Approve-LoomNamespace -Namespace 'loom' -PassThru | Should-BeSame $context
+        $context | Approve-LoomNamespace -Namespace 'core' | Should-BeNull
+        $context | Approve-LoomNamespace -Namespace 'core' -PassThru | Should-BeSame $context
     }
 
     It 'throws for an empty namespace' {
@@ -370,8 +370,8 @@ Describe 'Access rules' {
         { Invoke-Loom -Template '{{ env:LOOM_ACCESS_TEST }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'env:LOOM_ACCESS_TEST' is not allowed."
     }
 
-    It 'lets generic loom actions pass their work to other namespaces' {
-        $context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom' -PassThru
+    It 'lets generic core actions pass their work to other namespaces' {
+        $context = New-LoomContext | Approve-LoomNamespace -Namespace 'core' -PassThru
         Invoke-Loom -Template '{{ "abc" | upper }}' -Context $context | Should-BeString -CaseSensitive 'ABC'
         Invoke-Loom -Template '{{ "a,b" | split(",") | join("-") }}' -Context $context | Should-BeString -CaseSensitive 'a-b'
     }

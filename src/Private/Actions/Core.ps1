@@ -1,4 +1,4 @@
-function Register-LoomActionLoom {
+function Register-LoomActionCore {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
@@ -6,14 +6,14 @@ function Register-LoomActionLoom {
     )
 
     $params = @{
-        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'loom' -Alias 'l')
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'core' -Alias 'c')
     }
 
-    Register-LoomActionLoomFilter -Parameters $params
-    Register-LoomActionLoomFunction -Parameters $params
+    Register-LoomActionCoreFilter -Parameters $params
+    Register-LoomActionCoreFunction -Parameters $params
 }
 
-function Register-LoomActionLoomFunction {
+function Register-LoomActionCoreFunction {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
@@ -71,7 +71,7 @@ function Register-LoomActionLoomFunction {
             $index++
 
             if (($name -isnot [string]) -or ($name.Length -eq 0)) {
-                throw "The 'loom:vars' action argument 1 must be an array of variable names, but item $($index) isn't a name."
+                throw "The 'core:vars' action argument 1 must be an array of variable names, but item $($index) isn't a name."
             }
 
             Assert-LoomVariableName -Name $name
@@ -96,7 +96,7 @@ function Register-LoomActionLoomFunction {
     }
 }
 
-function Register-LoomActionLoomFilter {
+function Register-LoomActionCoreFilter {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
@@ -297,7 +297,7 @@ function Register-LoomActionLoomFilter {
             # any other expression has to be evaluated to find its keys
             $cases = Invoke-LoomArgument -Loom $Loom -Index 0
             if ($cases -isnot [System.Collections.IDictionary]) {
-                throw "The 'loom:switch' action argument 1 must be [dict], but got [$(Get-LoomTypeName -Value $cases)]."
+                throw "The 'core:switch' action argument 1 must be [dict], but got [$(Get-LoomTypeName -Value $cases)]."
             }
 
             if ($null -ne $Loom.Value) {
@@ -315,10 +315,10 @@ function Register-LoomActionLoomFilter {
         }
 
         if ($null -eq $Loom.Value) {
-            throw "The 'loom:switch' action has no case for a null value, and no default."
+            throw "The 'core:switch' action has no case for a null value, and no default."
         }
 
-        throw "The 'loom:switch' action has no case for '$($Loom.Value)', and no default."
+        throw "The 'core:switch' action has no case for '$($Loom.Value)', and no default."
     }
 
     # ends the template with the message as an error, unless the value is true - and outputs nothing when it is

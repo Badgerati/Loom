@@ -234,7 +234,7 @@ $v2 | Get-LoomNamespace -Collection 'loomv2' -Name 'string' | Register-LoomActio
 
 - An action is looked for in the namespace itself, then the namespace it extends, then the same namespace in the collection its own collection extends.
 - Without `-Extends`, only the default collection's own actions are found, and built-in ones need their full name, such as `loom.string:upper`.
-- `upper` is short for `loom:upper`, so to replace it, add `upper` to a namespace called `loom` in your collection. The built-in `upper` always uses the built-in `string:upper`.
+- `upper` is short for `core:upper`, so to replace it, add `upper` to a namespace called `core` in your collection. The built-in `upper` always uses the built-in `string:upper`.
 
 ## Returning Collections
 

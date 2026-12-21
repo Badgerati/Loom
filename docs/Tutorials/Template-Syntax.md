@@ -195,7 +195,7 @@ Every other step is an **action**, written as `namespace:name`, with optional ar
 # Hi JOHN
 ```
 
-Without a namespace, an action comes from `loom`, the default, so `upper` is `loom:upper`. Change the default with `-DefaultNamespace` on [Invoke-Loom](../Functions/Invoke-Loom.md).
+Without a namespace, an action comes from `core`, the default, so `upper` is `core:upper`. Change the default with `-DefaultNamespace` on [Invoke-Loom](../Functions/Invoke-Loom.md).
 
 There are three kinds of action:
 
@@ -209,7 +209,7 @@ There are three kinds of action:
 
 | Namespace | Alias | For |
 |---|---|---|
-| `loom` | `l` | [Logic](Logic.md), [loops](Loops.md), and general actions |
+| `core` | `c` | [Logic](Logic.md), [loops](Loops.md), and general actions |
 | `var` | `v` | [Variables](Variables.md) |
 | `env` | | [Environment variables](Variables.md#environment-variables) |
 | `each` | | The current item in a [loop](Loops.md) |

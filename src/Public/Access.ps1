@@ -102,7 +102,7 @@ nothing is approved, all namespaces are allowed. A namespace that's also denied,
 denied. Calls add to the list, so they can be chained.
 
 The namespace must already be registered, and an alias can be used in place of its name. Rules apply to what
-templates write: a generic "loom" action, such as "upper", still works on its value even if the namespace it
+templates write: a generic "core" action, such as "upper", still works on its value even if the namespace it
 passes the work to, such as "string", isn't approved.
 
 .PARAMETER Context
@@ -118,7 +118,7 @@ The names, or aliases, of the namespaces to approve.
 When supplied, the context is returned, so further calls can be chained.
 
 .EXAMPLE
-$context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom', 'var', 'string' -PassThru
+$context = New-LoomContext | Approve-LoomNamespace -Namespace 'core', 'var', 'string' -PassThru
 '{{ var:name | upper }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 #>
 function Approve-LoomNamespace {
@@ -293,7 +293,7 @@ The name is what a template writes after "namespace:". For most namespaces that'
 "string:random". For "env" and "var" it's the name of the environment variable or variable, such as "PATH" in
 "env:PATH". Names can use wildcards, such as "*TOKEN*", and are matched without case.
 
-Rules apply to what templates write: denying "string:upper" doesn't stop the generic "loom:upper" from passing a
+Rules apply to what templates write: denying "string:upper" doesn't stop the generic "core:upper" from passing a
 string to it, so deny both to block it completely.
 
 The namespace must already be registered, and an alias can be used in place of its name.

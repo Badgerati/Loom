@@ -6,7 +6,7 @@
 # every level. Once a collection or namespace is approved, a namespace needs its collection or itself to be. Action
 # names use -like wildcards; for env and var the name is the variable name. Internal routing (Resolve-LoomActionByType)
 # passes -Internal to skip the check. New dispatch paths must be checked, or pass -Internal only when routing. Anything
-# else that reads variables by name, such as loom:vars, must check them as "var" names (Test-LoomAccess).
+# else that reads variables by name, such as core:vars, must check them as "var" names (Test-LoomAccess).
 #
 # Control statements are checked by collection, in Invoke-LoomStatement (Test-LoomStatementAccess). A denied collection blocks
 # its statements, including "loom". Once anything is approved, a custom statement needs its whole collection approved.

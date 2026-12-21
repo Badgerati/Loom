@@ -3,7 +3,7 @@
 # Dictionary keys without quotes follow the same rule (Test-LoomName).
 #
 # Reading a variable that doesn't exist throws, unless Defaults.MissingVariable is 'Null' (Read-LoomVariable, for
-# var:name and loom:vars). One set to $null exists. loom:default and loom:coalesce accept a missing variable, but only a
+# var:name and core:vars). One set to $null exists. core:default and core:coalesce accept a missing variable, but only a
 # "var:name" given to them directly: Test-LoomMissingVariable checks for that before it's read, so nothing has to catch
 # an error. It's used for a piped value (Invoke-LoomAst), a first argument (Invoke-LoomResolverAction), and coalesce's
 # other arguments. A blocked variable is never reported as missing, so it's read, and throws the access error.
@@ -144,7 +144,7 @@ function Test-LoomFallbackAction {
         return $false
     }
 
-    return ((Find-LoomAction -Context $Context -Namespace $Resolver.Namespace -Name $Resolver.Name).Namespace.FullName -ieq 'loom')
+    return ((Find-LoomAction -Context $Context -Namespace $Resolver.Namespace -Name $Resolver.Name).Namespace.FullName -ieq 'core')
 }
 
 function Get-LoomCurrentScope {

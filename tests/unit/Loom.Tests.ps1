@@ -462,7 +462,7 @@ Describe 'Invoke-Loom' {
 
         It 'accepts one given directly to default or coalesce: <Template>' -ForEach @(
             @{ Template = '{{ var:missing | default("x") }}' }
-            @{ Template = '{{ v:missing | l:default("x") }}' }
+            @{ Template = '{{ v:missing | c:default("x") }}' }
             @{ Template = '{{ default(var:missing, "x") }}' }
             @{ Template = '{{ var:missing | coalesce("x") }}' }
             @{ Template = '{{ coalesce(var:missing, v:other, "x") }}' }
@@ -491,7 +491,7 @@ Describe 'Invoke-Loom' {
 
         It 'still throws for other mistakes before default: <Template>' -ForEach @(
             @{ Template = '{{ var:missing(1) | default("x") }}'; Message = "Cannot provide arguments to property action 'var:missing'." }
-            @{ Template = '{{ var:missing | default }}'; Message = "The 'loom:default' action *" }
+            @{ Template = '{{ var:missing | default }}'; Message = "The 'core:default' action *" }
             @{ Template = '{{ each:value | default("x") }}'; Message = "'each:value' can only be used inside a loop." }
         ) {
             { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage $Message
@@ -508,8 +508,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for a blocked default' {
-            $context = New-LoomContext | Deny-LoomAction -Namespace 'loom' -Name 'default' -PassThru
-            { Invoke-Loom -Template '{{ var:missing | default("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:default' is not allowed."
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'core' -Name 'default' -PassThru
+            { Invoke-Loom -Template '{{ var:missing | default("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:default' is not allowed."
         }
 
         It "doesn't treat another namespace's default as a fallback" {
@@ -553,9 +553,9 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for <Name>' -ForEach @(
-            @{ Name = 'no name'; Template = '{{ hasvar }}'; Message = "The 'loom:hasvar' action *" }
-            @{ Name = 'null'; Template = '{{ hasvar(null) }}'; Message = "The 'loom:hasvar' action argument 1 can't be null." }
-            @{ Name = 'a number'; Template = '{{ hasvar(1) }}'; Message = "The 'loom:hasvar' action argument 1 must be *" }
+            @{ Name = 'no name'; Template = '{{ hasvar }}'; Message = "The 'core:hasvar' action *" }
+            @{ Name = 'null'; Template = '{{ hasvar(null) }}'; Message = "The 'core:hasvar' action argument 1 can't be null." }
+            @{ Name = 'a number'; Template = '{{ hasvar(1) }}'; Message = "The 'core:hasvar' action argument 1 must be *" }
             @{ Name = 'an invalid name'; Template = '{{ hasvar("a-b") }}'; Message = "Invalid variable name: 'a-b'.*" }
             @{ Name = 'an empty name'; Template = '{{ hasvar("") }}'; Message = "Invalid variable name: ''.*" }
         ) {
@@ -731,14 +731,14 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for names that are not an array' {
-            { Invoke-Loom -Template '{{ vars("a") }}' } | Should-Throw -ExceptionMessage "The 'loom:vars' action argument 1 must be ``[array``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ vars("a") }}' } | Should-Throw -ExceptionMessage "The 'core:vars' action argument 1 must be ``[array``], but got ``[string``]."
         }
 
         It 'throws for an item that is not a name' -ForEach @(
             @{ Names = '[1]' }
             @{ Names = '[""]' }
         ) {
-            { Invoke-Loom -Template "{{ vars($Names) }}" } | Should-Throw -ExceptionMessage "The 'loom:vars' action argument 1 must be an array of variable names, but item 1 isn't a name."
+            { Invoke-Loom -Template "{{ vars($Names) }}" } | Should-Throw -ExceptionMessage "The 'core:vars' action argument 1 must be an array of variable names, but item 1 isn't a name."
         }
 
         It 'leaves out variables the access rules block' {
@@ -1351,7 +1351,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for arguments to an action that takes none: <Template>' -ForEach @(
-            @{ Template = '{{ "a" | upper("x") }}'; Action = 'loom:upper' }
+            @{ Template = '{{ "a" | upper("x") }}'; Action = 'core:upper' }
             @{ Template = '{{ "a" | string:upper("x") }}'; Action = 'string:upper' }
             @{ Template = '{{ 1 | is:int(2) }}'; Action = 'is:int' }
         ) {
@@ -1359,7 +1359,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when default has no argument, even for a value' {
-            { Invoke-Loom -Template '{{ "a" | default }}' } | Should-Throw -ExceptionMessage "The 'loom:default' action requires exactly 1 argument, but got 0."
+            { Invoke-Loom -Template '{{ "a" | default }}' } | Should-Throw -ExceptionMessage "The 'core:default' action requires exactly 1 argument, but got 0."
         }
 
         It 'throws for an argument of the wrong type: <Template>' -ForEach @(
@@ -1397,7 +1397,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'still throws for a ternary value that is not a bool' {
-            { Invoke-Loom -Template '{{ "yes" | ternary("a", "b") }}' } | Should-Throw -ExceptionMessage "The 'loom:ternary' action value must be ``[bool``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "yes" | ternary("a", "b") }}' } | Should-Throw -ExceptionMessage "The 'core:ternary' action value must be ``[bool``], but got ``[string``]."
         }
 
         It 'does not treat a string as an array' {
@@ -1461,8 +1461,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when no case matches and there is no default' {
-            { Invoke-Loom -Template '{{ var:env | switch(<dev: 1>) }}' -Variables @{ env = 'qa' } } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for 'qa', and no default."
-            { Invoke-Loom -Template '{{ null | switch(<dev: 1>) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action has no case for a null value, and no default."
+            { Invoke-Loom -Template '{{ var:env | switch(<dev: 1>) }}' -Variables @{ env = 'qa' } } | Should-Throw -ExceptionMessage "The 'core:switch' action has no case for 'qa', and no default."
+            { Invoke-Loom -Template '{{ null | switch(<dev: 1>) }}' } | Should-Throw -ExceptionMessage "The 'core:switch' action has no case for a null value, and no default."
         }
 
         It "doesn't use the LoomTemplateThrow error ID when no case matches" {
@@ -1476,11 +1476,11 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for a value that is not a string' {
-            { Invoke-Loom -Template '{{ 1 | switch(<"1": "one">) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action value must be ``[string``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ 1 | switch(<"1": "one">) }}' } | Should-Throw -ExceptionMessage "The 'core:switch' action value must be ``[string``], but got ``[int``]."
         }
 
         It 'throws for cases that are not a dictionary' {
-            { Invoke-Loom -Template '{{ "a" | switch("nope") }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action argument 1 must be ``[dict``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "a" | switch("nope") }}' } | Should-Throw -ExceptionMessage "The 'core:switch' action argument 1 must be ``[dict``], but got ``[string``]."
         }
 
         It 'throws for a duplicate case' {
@@ -1488,8 +1488,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for no or too many arguments' {
-            { Invoke-Loom -Template '{{ "a" | switch }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action requires 1 to 2 arguments, but got 0."
-            { Invoke-Loom -Template '{{ "a" | switch(<a: 1>, 2, 3) }}' } | Should-Throw -ExceptionMessage "The 'loom:switch' action requires 1 to 2 arguments, but got 3."
+            { Invoke-Loom -Template '{{ "a" | switch }}' } | Should-Throw -ExceptionMessage "The 'core:switch' action requires 1 to 2 arguments, but got 0."
+            { Invoke-Loom -Template '{{ "a" | switch(<a: 1>, 2, 3) }}' } | Should-Throw -ExceptionMessage "The 'core:switch' action requires 1 to 2 arguments, but got 3."
         }
     }
 
@@ -1555,7 +1555,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for a message that is not a string' {
-            { Invoke-Loom -Template '{{ throw(1) }}' } | Should-Throw -ExceptionMessage "The 'loom:throw' action argument 1 must be ``[string``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ throw(1) }}' } | Should-Throw -ExceptionMessage "The 'core:throw' action argument 1 must be ``[string``], but got ``[int``]."
         }
 
         It 'outputs nothing when an assert is true' {
@@ -1577,16 +1577,16 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for an assert of a value that is not a boolean' {
-            { Invoke-Loom -Template '{{ "yes" | assert("x") }}' } | Should-Throw -ExceptionMessage "The 'loom:assert' action value must be ``[bool``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ "yes" | assert("x") }}' } | Should-Throw -ExceptionMessage "The 'core:assert' action value must be ``[bool``], but got ``[string``]."
         }
 
         It 'throws for an assert without a message' {
-            { Invoke-Loom -Template '{{ true | assert }}' } | Should-Throw -ExceptionMessage "The 'loom:assert' action requires exactly 1 argument, but got 0."
+            { Invoke-Loom -Template '{{ true | assert }}' } | Should-Throw -ExceptionMessage "The 'core:assert' action requires exactly 1 argument, but got 0."
         }
 
         It 'can be denied with the access rules' {
-            $context = New-LoomContext | Deny-LoomAction -Namespace 'loom' -Name 'throw' -PassThru
-            { Invoke-Loom -Template '{{ throw("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'loom:throw' is not allowed."
+            $context = New-LoomContext | Deny-LoomAction -Namespace 'core' -Name 'throw' -PassThru
+            { Invoke-Loom -Template '{{ throw("x") }}' -Context $context } | Should-Throw -ExceptionMessage "Access to 'core:throw' is not allowed."
         }
     }
 
@@ -1620,8 +1620,8 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws when the <_> action is given a value that is not an array' -ForEach @('foreach', 'where') {
-            { Invoke-Loom -Template "{{ 'abc' | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'loom:$($_)' action value must be ``[array``], but got ``[string``]."
-            { Invoke-Loom -Template "{{ null | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'loom:$($_)' action value*"
+            { Invoke-Loom -Template "{{ 'abc' | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action value must be ``[array``], but got ``[string``]."
+            { Invoke-Loom -Template "{{ null | $($_)(true) }}" } | Should-Throw -ExceptionMessage "The 'core:$($_)' action value*"
         }
 
         It 'removes a variable created in a @foreach item once the item ends' {
@@ -1733,7 +1733,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'only evaluates the branch that matches' {
-            Invoke-Loom -Template '{{ @if true }}a{{ @elseif loom:throw("no") }}b{{ @else }}{{ loom:throw("no") }}{{ @end }}' | Should-BeString -CaseSensitive 'a'
+            Invoke-Loom -Template '{{ @if true }}a{{ @elseif core:throw("no") }}b{{ @else }}{{ core:throw("no") }}{{ @end }}' | Should-BeString -CaseSensitive 'a'
         }
 
         It 'keeps variables created inside @if' {
@@ -2005,12 +2005,12 @@ Describe 'Invoke-Loom' {
             @{ Template = '{{ [1] | length | eq(1) | break(2) }}'; Action = 'break' }
             @{ Template = '{{ @do }}{{ @until break() }}'; Action = 'break' }
         ) {
-            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The 'loom:$($Action)' action can only be used inside a loop."
+            { Invoke-Loom -Template $Template } | Should-Throw -ExceptionMessage "The 'core:$($Action)' action can only be used inside a loop."
         }
 
         It 'throws for a condition that is not a bool' {
-            { Invoke-Loom -Template '{{ [1] | foreach(break(1)) }}' } | Should-Throw -ExceptionMessage "The 'loom:break' action argument 1 must be ``[bool``], but got ``[int``]."
-            { Invoke-Loom -Template '{{ ["a"] | foreach(each:value | continue) }}' } | Should-Throw -ExceptionMessage "The 'loom:continue' action argument 1 must be ``[bool``], but got ``[string``]."
+            { Invoke-Loom -Template '{{ [1] | foreach(break(1)) }}' } | Should-Throw -ExceptionMessage "The 'core:break' action argument 1 must be ``[bool``], but got ``[int``]."
+            { Invoke-Loom -Template '{{ ["a"] | foreach(each:value | continue) }}' } | Should-Throw -ExceptionMessage "The 'core:continue' action argument 1 must be ``[bool``], but got ``[string``]."
         }
 
         It 'only evaluates the value when the loop is not left' {
@@ -2208,7 +2208,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'throws for an unknown action in the default namespace' {
-            { Invoke-Loom -Template '{{ nope }}' } | Should-Throw -ExceptionMessage "Unknown action: 'loom:nope'"
+            { Invoke-Loom -Template '{{ nope }}' } | Should-Throw -ExceptionMessage "Unknown action: 'core:nope'"
         }
 
         It 'throws when a property is used in a pipeline' {
@@ -2326,7 +2326,7 @@ Describe 'Invoke-Loom' {
         }
 
         It 'does not take a timeout argument' {
-            { Invoke-Loom -Template '{{ "a" | matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'loom:matches' action requires exactly 1 argument, but got 2."
+            { Invoke-Loom -Template '{{ "a" | matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'core:matches' action requires exactly 1 argument, but got 2."
             { Invoke-Loom -Template '{{ "a" | string:matches("a", 100) }}' } | Should-Throw -ExceptionMessage "The 'string:matches' action requires exactly 1 argument, but got 2."
         }
 
@@ -2481,10 +2481,10 @@ Describe 'Invoke-Loom' {
             $context.Defaults.Namespace | Should-BeString -CaseSensitive 'string'
         }
 
-        It 'uses -DefaultNamespace over a supplied context that uses loom, without changing the context' {
+        It 'uses -DefaultNamespace over a supplied context that uses core, without changing the context' {
             $context = New-LoomContext
             Invoke-Loom -Template '{{ random(5) | length }}' -Context $context -DefaultNamespace 'string' | Should-BeString -CaseSensitive '5'
-            $context.Defaults.Namespace | Should-BeString -CaseSensitive 'loom'
+            $context.Defaults.Namespace | Should-BeString -CaseSensitive 'core'
         }
 
         It 'keeps the default namespace of a supplied context for later calls' {
@@ -2664,7 +2664,7 @@ Describe 'New-LoomContext' {
         $context | Should-HaveType ([hashtable])
         $context.Variables | Should-HaveType ([hashtable])
         $context.Collections | Should-HaveType ([hashtable])
-        $context.Defaults.Namespace | Should-BeString -CaseSensitive 'loom'
+        $context.Defaults.Namespace | Should-BeString -CaseSensitive 'core'
         $context.Defaults.Depth | Should-Be 10
         $context.Defaults.RegexTimeout | Should-Be 1000
         $context.Defaults.MaxStringLength | Should-Be 500000
@@ -2761,14 +2761,14 @@ Describe 'New-LoomContext' {
         (New-LoomContext).Collections.Count | Should-Be 0
     }
 
-    It 'can use the built-in <_> namespace' -ForEach @('loom', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is', 'template') {
+    It 'can use the built-in <_> namespace' -ForEach @('core', 'var', 'env', 'each', 'string', 'int', 'double', 'bool', 'array', 'dict', 'as', 'is', 'template') {
         # the access functions throw for a namespace that doesn't exist
         $context = New-LoomContext | Deny-LoomNamespace -Namespace $_ -PassThru
         $context.Access.Namespaces.Deny | Should-BeCollection @($_)
     }
 
     It 'can use the built-in <Alias> alias for <Namespace>' -ForEach @(
-        @{ Alias = 'l'; Namespace = 'loom' }
+        @{ Alias = 'c'; Namespace = 'core' }
         @{ Alias = 'v'; Namespace = 'var' }
         @{ Alias = 'str'; Namespace = 'string' }
         @{ Alias = 'dbl'; Namespace = 'double' }
@@ -2796,7 +2796,7 @@ Describe 'New-LoomContext' {
     }
 
     It 'uses the built-ins with a context built by hand' {
-        Invoke-Loom -Template '{{ "a" | upper }}' -Context @{ Variables = @{}; Defaults = @{ Namespace = 'loom' } } | Should-BeString -CaseSensitive 'A'
+        Invoke-Loom -Template '{{ "a" | upper }}' -Context @{ Variables = @{}; Defaults = @{ Namespace = 'core' } } | Should-BeString -CaseSensitive 'A'
     }
 
     It 'returns independent contexts' {

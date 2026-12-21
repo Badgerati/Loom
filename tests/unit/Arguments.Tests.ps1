@@ -195,7 +195,7 @@ Describe 'Invoke-LoomArgument' {
                 Invoke-LoomArgument -Loom $Loom -Index 1
             }
 
-            { Invoke-Loom -Template '{{ 1 | acme.custom:both(2, break()) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'loom:break' action can only be used inside a loop."
+            { Invoke-Loom -Template '{{ 1 | acme.custom:both(2, break()) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'core:break' action can only be used inside a loop."
             Invoke-Loom -Template '{{ 1 | acme.custom:both(break(), 3) }}' -Context $context | Should-BeString -CaseSensitive '3'
         }
 

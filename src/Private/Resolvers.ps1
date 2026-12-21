@@ -429,7 +429,7 @@ function Invoke-LoomResolverAction {
                 $Value = $first.Value
             }
             # default and coalesce accept a variable that doesn't exist, as null
-            elseif (($Namespace -ieq 'loom') -and (@('default', 'coalesce') -contains $Name) -and (Test-LoomMissingVariable -Ast $first.Ast -Context $Context)) {
+            elseif (($Namespace -ieq 'core') -and (@('default', 'coalesce') -contains $Name) -and (Test-LoomMissingVariable -Ast $first.Ast -Context $Context)) {
                 $Value = $null
             }
             else {
@@ -552,7 +552,7 @@ function Invoke-LoomResolverAction {
         }
 
         # rethrow the action's own error, rather than the "Exception calling InvokeWithContext" wrapper
-        # - this keeps its error record, so the LoomTemplateThrow ID of loom:throw/assert survives lazy arguments, loops
+        # - this keeps its error record, so the LoomTemplateThrow ID of core:throw/assert survives lazy arguments, loops
         # and includes
         throw $_.Exception.InnerException
     }

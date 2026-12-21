@@ -101,16 +101,16 @@ $context = New-LoomContext | Deny-LoomAction -Namespace 'var' -Name '*secret*' -
 
 ### Generic Actions
 
-Rules apply to what templates write. Generic `loom` actions, such as `upper` or `join`, pass their work to `string`, `array` or `dict` behind the scenes, and that still works when those namespaces aren't approved:
+Rules apply to what templates write. Generic `core` actions, such as `upper` or `join`, pass their work to `string`, `array` or `dict` behind the scenes, and that still works when those namespaces aren't approved:
 
 ```powershell
-$context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom' -PassThru
+$context = New-LoomContext | Approve-LoomNamespace -Namespace 'core' -PassThru
 
 '{{ "abc" | upper }}' | Invoke-Loom -Context $context
 # ABC
 ```
 
-To block one completely, deny it in both namespaces, for example `string:upper` and `loom:upper`.
+To block one completely, deny it in both namespaces, for example `string:upper` and `core:upper`.
 
 ## Limits
 
