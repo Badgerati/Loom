@@ -21,6 +21,8 @@ function Register-LoomActionEachProperty {
 
     $Parameters.Type = 'Property'
 
+    $intOutput = New-LoomOutputType -Type ([int])
+
     Add-LoomAction @Parameters -Name 'value' -ScriptBlock {
         # a null item still has the key, so only a missing key is an error
         if (!$Loom.Metadata.ContainsKey('Value')) {
@@ -34,7 +36,7 @@ function Register-LoomActionEachProperty {
         return , $Loom.Metadata.Value
     }
 
-    Add-LoomAction @Parameters -Name 'index' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'index' -OutputType $intOutput -ScriptBlock {
         if (!$Loom.Metadata.ContainsKey('Index')) {
             throw "'each:index' can only be used inside a loop."
         }

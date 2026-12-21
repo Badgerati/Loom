@@ -48,6 +48,8 @@
         'Exit-LoomLoop',
         'Step-LoomLoop',
         'New-LoomArgumentType',
+        'New-LoomValueType',
+        'New-LoomOutputType',
         'Invoke-LoomArgument',
         'Get-LoomVariable',
         'Set-LoomVariable',

@@ -116,8 +116,10 @@ nav:
       - Invoke-LoomBody: Functions/Invoke-LoomBody.md
       - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
+      - New-LoomOutputType: Functions/New-LoomOutputType.md
       - New-LoomStatementBranch: Functions/New-LoomStatementBranch.md
       - New-LoomStatementEnd: Functions/New-LoomStatementEnd.md
+      - New-LoomValueType: Functions/New-LoomValueType.md
       - Register-LoomAction: Functions/Register-LoomAction.md
       - Register-LoomCollection: Functions/Register-LoomCollection.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md

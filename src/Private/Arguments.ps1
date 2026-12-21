@@ -1,3 +1,78 @@
+# Type rules: the types a value can be, and whether it can be null.
+#
+# - New-LoomArgumentType, New-LoomValueType and New-LoomOutputType each take only the options that apply to them, and all
+#   build the same table with New-LoomTypeRule. Its Kind is what it's for, and ArgumentType, ValueType and OutputType only
+#   accept their own kind (Assert-LoomTypeRuleKind), so an option that doesn't apply can't be used by mistake.
+# - Values are checked with Assert-LoomTypeRule, and never converted. No rule at all means any type; for an argument it
+#   also means not null.
+
+function New-LoomTypeRule {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only creates a hashtable')]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Argument', 'Value', 'Output')]
+        [string]
+        $Kind,
+
+        [Parameter()]
+        [type[]]
+        $Type = @(),
+
+        [Parameter()]
+        [object]
+        $Default,
+
+        [switch]
+        $AllowNull,
+
+        [switch]
+        $Lazy
+    )
+
+    $rule = @{
+        IsLoomTypeRule = $true
+        Kind           = $Kind
+        Type           = $Type
+        AllowNull      = $AllowNull.IsPresent
+        Lazy           = $Lazy.IsPresent
+        HasDefault     = $PSBoundParameters.ContainsKey('Default')
+        Default        = $Default
+    }
+
+    # the default has to follow the same rules as a supplied value
+    if ($rule.HasDefault) {
+        Assert-LoomTypeRule -Rule $rule -Value $Default -Description 'The default value'
+    }
+
+    return $rule
+}
+
+function Assert-LoomTypeRuleKind {
+    param(
+        [Parameter()]
+        [hashtable]
+        $Rule,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Argument', 'Value', 'Output')]
+        [string]
+        $Kind,
+
+        # what the rule was passed as, for error messages - such as "ArgumentType entry 1"
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Name
+    )
+
+    if (($null -eq $Rule) -or ($Rule.IsLoomTypeRule -ne $true)) {
+        throw "$($Name) was not created with New-Loom$($Kind)Type."
+    }
+
+    if ($Rule.Kind -ine $Kind) {
+        throw "$($Name) must be created with New-Loom$($Kind)Type, but got one from New-Loom$($Rule.Kind)Type."
+    }
+}
+
 function Get-LoomTypeDisplayName {
     param(
         [Parameter(Mandatory = $true)]
@@ -22,6 +97,11 @@ function Get-LoomTypeDisplayName {
         return 'bool'
     }
 
+    # anything with an order, such as numbers, strings and dates
+    if ($Type -eq [System.IComparable]) {
+        return 'comparable'
+    }
+
     if ([System.Collections.IDictionary].IsAssignableFrom($Type)) {
         return 'dict'
     }
@@ -33,7 +113,7 @@ function Get-LoomTypeDisplayName {
     return $Type.FullName
 }
 
-function Test-LoomArgumentTypeMatch {
+function Test-LoomTypeMatch {
     param(
         [Parameter()]
         [object]
@@ -76,11 +156,11 @@ function Get-LoomArgumentTypeAt {
     return $ArgumentType[$Index]
 }
 
-function Assert-LoomArgumentValue {
+function Assert-LoomTypeRule {
     param(
         [Parameter()]
         [hashtable]
-        $ArgumentType,
+        $Rule,
 
         [Parameter()]
         [object]
@@ -93,10 +173,10 @@ function Assert-LoomArgumentValue {
     )
 
     # an argument without an entry can be any type, but not null
-    $allowNull = (($null -ne $ArgumentType) -and $ArgumentType.AllowNull)
+    $allowNull = (($null -ne $Rule) -and $Rule.AllowNull)
     $types = @()
-    if ($null -ne $ArgumentType) {
-        $types = @($ArgumentType.Type)
+    if ($null -ne $Rule) {
+        $types = @($Rule.Type)
     }
 
     if ($null -eq $Value) {
@@ -104,7 +184,7 @@ function Assert-LoomArgumentValue {
             return
         }
 
-        throw "$($Description) can't be null."
+        throw "$($Description) can't be null.$(Get-LoomOutputHint -Rule $Rule)"
     }
 
     # no types means any type
@@ -113,13 +193,13 @@ function Assert-LoomArgumentValue {
     }
 
     foreach ($type in $types) {
-        if (Test-LoomArgumentTypeMatch -Value $Value -Type $type) {
+        if (Test-LoomTypeMatch -Value $Value -Type $type) {
             return
         }
     }
 
     $expected = ($types | ForEach-Object { "[$(Get-LoomTypeDisplayName -Type $_)]" }) -join ' or '
-    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)]."
+    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)].$(Get-LoomOutputHint -Rule $Rule)"
 }
 
 function Assert-LoomArgumentCount {
@@ -172,13 +252,23 @@ function Assert-LoomArgumentCount {
     throw "The '$($Action)' action requires $($expected), but got $($Count)."
 }
 
-function Test-LoomArgumentTypeEntry {
+function Get-LoomOutputHint {
     param(
         [Parameter()]
         [hashtable]
-        $ArgumentType
+        $Rule
     )
 
-    # is this an entry built by New-LoomArgumentType
-    return (($null -ne $ArgumentType) -and ($ArgumentType.IsLoomArgumentType -eq $true))
+    # an action that should output an array, but doesn't, has most likely had it unrolled by PowerShell
+    if (($null -eq $Rule) -or ($Rule.Kind -ine 'Output')) {
+        return ''
+    }
+
+    foreach ($type in $Rule.Type) {
+        if ((Get-LoomTypeDisplayName -Type $type) -ieq 'array') {
+            return ' To return an array, use "return , $array", so that it isn''t unrolled.'
+        }
+    }
+
+    return ''
 }

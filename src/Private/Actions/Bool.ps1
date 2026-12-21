@@ -21,7 +21,9 @@ function Register-LoomActionBoolFunction {
 
     $Parameters.Type = 'Function'
 
-    Add-LoomAction @Parameters -Name 'random' -ScriptBlock {
+    $boolOutput = New-LoomOutputType -Type ([bool])
+
+    Add-LoomAction @Parameters -Name 'random' -OutputType $boolOutput -ScriptBlock {
         return [bool](Get-Random -Minimum 0 -Maximum 2)
     }
 }

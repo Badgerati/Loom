@@ -22,9 +22,12 @@ function Register-LoomActionIntFunction {
 
     $Parameters.Type = 'Function'
 
+    $intOutput = New-LoomOutputType -Type ([int])
+    $arrayOutput = New-LoomOutputType -Type ([array])
+
     $intArgument = New-LoomArgumentType -Type ([int])
 
-    Add-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'random' -OutputType $intOutput -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
         # default constraints
         $min = 0
         $max = 100
@@ -42,10 +45,11 @@ function Register-LoomActionIntFunction {
             throw "The 'int:random' action min value must be less than or equal to the max value."
         }
 
-        return Get-Random -Minimum $min -Maximum ($max + 1)
+        # the max is inclusive here, but not for Get-Random - and as an [int], one more than the biggest would overflow
+        return [int](Get-Random -Minimum ([long]$min) -Maximum ([long]$max + 1))
     }
 
-    Add-LoomAction @Parameters -Name 'range' -MinArguments 1 -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'range' -OutputType $arrayOutput -MinArguments 1 -MaxArguments 2 -ArgumentType $intArgument -ScriptBlock {
         # if 2 args, we have a start and end supplied, and if 1 arg, we only have an end supplied
         $start = 1
         $end = $Loom.Arguments[0]
@@ -73,7 +77,9 @@ function Register-LoomActionIntFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = (New-LoomArgumentType -Type ([int]))
+    $Parameters.ValueType = (New-LoomValueType -Type ([int]))
+
+    $intOutput = New-LoomOutputType -Type ([int])
 
     $intArgument = @{
         MinArguments = 1
@@ -81,31 +87,32 @@ function Register-LoomActionIntFilter {
         ArgumentType = (New-LoomArgumentType -Type ([int]))
     }
 
-    Add-LoomAction @Parameters -Name 'negate' -ScriptBlock {
-        return - $Loom.Value
+    Add-LoomAction @Parameters -Name 'negate' -OutputType $intOutput -ScriptBlock {
+        return ConvertTo-LoomInt -Value (- $Loom.Value) -ActionName $Loom.Action
     }
 
-    Add-LoomAction @Parameters @intArgument -Name 'add' -ScriptBlock {
-        return $Loom.Value + $Loom.Arguments[0]
+    Add-LoomAction @Parameters @intArgument -Name 'add' -OutputType $intOutput -ScriptBlock {
+        return ConvertTo-LoomInt -Value ($Loom.Value + $Loom.Arguments[0]) -ActionName $Loom.Action
     }
 
-    Add-LoomAction @Parameters @intArgument -Name 'subtract' -ScriptBlock {
-        return $Loom.Value - $Loom.Arguments[0]
+    Add-LoomAction @Parameters @intArgument -Name 'subtract' -OutputType $intOutput -ScriptBlock {
+        return ConvertTo-LoomInt -Value ($Loom.Value - $Loom.Arguments[0]) -ActionName $Loom.Action
     }
 
-    Add-LoomAction @Parameters @intArgument -Name 'multiply' -ScriptBlock {
-        return $Loom.Value * $Loom.Arguments[0]
+    Add-LoomAction @Parameters @intArgument -Name 'multiply' -OutputType $intOutput -ScriptBlock {
+        return ConvertTo-LoomInt -Value ($Loom.Value * $Loom.Arguments[0]) -ActionName $Loom.Action
     }
 
-    Add-LoomAction @Parameters @intArgument -Name 'divide' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'divide' -OutputType $intOutput -ScriptBlock {
         if ($Loom.Arguments[0] -eq 0) {
             throw "The 'int:divide' action argument cannot be zero."
         }
 
-        return [int]($Loom.Value / $Loom.Arguments[0])
+        # rounded, with halves to even
+        return ConvertTo-LoomInt -Value ($Loom.Value / $Loom.Arguments[0]) -ActionName $Loom.Action
     }
 
-    Add-LoomAction @Parameters @intArgument -Name 'mod' -ScriptBlock {
+    Add-LoomAction @Parameters @intArgument -Name 'mod' -OutputType $intOutput -ScriptBlock {
         if ($Loom.Arguments[0] -eq 0) {
             throw "The 'int:mod' action argument cannot be zero."
         }

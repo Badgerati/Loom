@@ -17,9 +17,9 @@ $text = $context | Get-LoomNamespace -Collection 'acme' -Name 'text'
 $config = $context | Get-LoomNamespace -Collection 'acme' -Name 'config'
 
 # A filter works on the piped value, which is in $Loom.Value. -ValueType sets its rules with
-# New-LoomArgumentType, so Loom throws an error for anything other than a string (or null), before the
+# New-LoomValueType, so Loom throws an error for anything other than a string (or null), before the
 # script block runs.
-$text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+$text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock {
     $chars = $Loom.Value.ToCharArray()
     [array]::Reverse($chars)
     -join $chars
@@ -28,7 +28,7 @@ $text | Register-LoomAction -Name 'reverse' -Type Filter -ValueType (New-LoomArg
 # Actions take no arguments unless you say so. -MinArguments and -MaxArguments set how many, and
 # -ArgumentType sets the rules for each one with New-LoomArgumentType. Loom checks the count, evaluates
 # each argument, and checks its type before the script block runs, so $Loom.Arguments holds the values.
-$text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'pad' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([int])
 ) -ScriptBlock {
     $Loom.Value.PadLeft($Loom.Arguments[0])
@@ -44,7 +44,7 @@ $text | Register-LoomAction -Name 'lorem' -Type Function -MaxArguments 1 -Argume
 
 # A -Lazy argument isn't evaluated until the action asks for it with Invoke-LoomArgument, so it can be
 # skipped, or evaluated more than once. Here the fallback is only evaluated when the value is empty.
-$text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
+$text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -MinArguments 1 -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Lazy
 ) -ScriptBlock {
     if ($Loom.Value.Length -gt 0) {
@@ -52,6 +52,12 @@ $text | Register-LoomAction -Name 'orelse' -Type Filter -ValueType (New-LoomArgu
     }
 
     Invoke-LoomArgument -Loom $Loom -Index 0
+}
+
+# -OutputType sets the rules for what an action outputs with New-LoomOutputType, so a mistake in the script
+# block throws an error. The comma stops PowerShell unrolling the array, so a single word is still an array.
+$text | Register-LoomAction -Name 'words' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -OutputType (New-LoomOutputType -Type ([array])) -ScriptBlock {
+    return , @($Loom.Value -split '\s+')
 }
 
 # A property reads a value. Leaving out -Name handles every name in the namespace, and the name used
@@ -69,10 +75,11 @@ Reversed: {{ var:name | acme.txt:reverse }}
 Padded:   [{{ var:name | acme.text:pad(10) }}]
 Lorem:    {{ acme.text:lorem }} / {{ acme.text:lorem(2) }} / {{ 5 | acme.text:lorem | upper }}
 Or else:  {{ var:title | acme.text:orelse("(no title)") }}
+Words:    {{ var:quote | acme.text:words | length }} in "{{ var:quote }}"
 Config:   {{ acme.config:region }} ({{ acme.config:tier }})
 '@
 
-$template | Invoke-Loom -Context $context -Variables @{ name = 'John'; title = '' }
+$template | Invoke-Loom -Context $context -Variables @{ name = 'John'; title = ''; quote = 'the quick brown fox' }
 
 # The filter's -ValueType rejects anything that isn't a string, and -ArgumentType rejects an
 # argument that isn't an int.

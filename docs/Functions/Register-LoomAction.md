@@ -8,15 +8,15 @@ Registers an action in a custom namespace.
 ### Partial (Default)
 ```powershell
 Register-LoomAction [-Namespace] <Hashtable> -Type <String> [-ValueType <Hashtable>] [-MinArguments <Int32>]
- [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] -ScriptBlock <ScriptBlock> [-PassThru]
- [<CommonParameters>]
+ [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] [-OutputType <Hashtable>] -ScriptBlock <ScriptBlock>
+ [-PassThru] [<CommonParameters>]
 ```
 
 ### Full
 ```powershell
 Register-LoomAction [-Namespace] <Hashtable> -Name <String> -Type <String> [-ValueType <Hashtable>]
- [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] -ScriptBlock <ScriptBlock>
- [-PassThru] [<CommonParameters>]
+ [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] [-OutputType <Hashtable>]
+ -ScriptBlock <ScriptBlock> [-PassThru] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -43,6 +43,7 @@ Declare how many they take with MinArguments and MaxArguments, and the rules
 for each one with ArgumentType.
 Loom checks the count, evaluates each argument, and checks its type before the action
 runs, so the action doesn't need to.
+The rules for its output can be set with OutputType.
 
 The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
 ("collection.namespace:name") keys, plus Name for wildcard actions, and Break and Continue for ones that loop, set by
@@ -60,7 +61,7 @@ $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'greet
 ```
 
 $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' |
-    Register-LoomAction -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type (\[string\])) -ScriptBlock {
+    Register-LoomAction -Name 'hello' -Type Filter -ValueType (New-LoomValueType -Type (\[string\])) -ScriptBlock {
         "Hello, $($Loom.Value)!"
     }
 
@@ -141,13 +142,11 @@ Accept wildcard characters: False
 ```
 
 ### -ValueType
-The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+The rules for a Filter action's value, created with New-LoomValueType: its types, whether it can be null, and its
 default when there's no value (nothing piped, and no arguments).
 A value that breaks them throws an error before the
 action runs.
-It can't be lazy, as the value is always evaluated.
-When omitted, the value can be anything, including
-null.
+When omitted, the value can be anything, including null.
 Only valid for Filter actions.
 
 ```yaml
@@ -213,6 +212,26 @@ Aliases:
 Required: False
 Position: Named
 Default value: @()
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -OutputType
+The rules for what the action outputs, created with New-LoomOutputType: its types, and whether it can be null.
+Output that
+breaks them throws an error, and is never converted.
+When omitted, the output can be anything, including null.
+Valid for
+every type of action.
+
+```yaml
+Type: Hashtable
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

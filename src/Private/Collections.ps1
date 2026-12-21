@@ -506,6 +506,10 @@ function Add-LoomAction {
         [hashtable[]]
         $ArgumentType = @(),
 
+        [Parameter()]
+        [hashtable]
+        $OutputType = $null,
+
         [Parameter(Mandatory = $true)]
         [scriptblock]
         $ScriptBlock
@@ -517,13 +521,11 @@ function Add-LoomAction {
     }
 
     if ($null -ne $ValueType) {
-        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ValueType)) {
-            throw 'ValueType was not created with New-LoomArgumentType.'
-        }
+        Assert-LoomTypeRuleKind -Rule $ValueType -Kind Value -Name 'ValueType'
+    }
 
-        if ($ValueType.Lazy) {
-            throw 'ValueType cannot be lazy, as the value is always evaluated.'
-        }
+    if ($null -ne $OutputType) {
+        Assert-LoomTypeRuleKind -Rule $OutputType -Kind Output -Name 'OutputType'
     }
 
     # arguments are only for functions and filters
@@ -542,9 +544,7 @@ function Add-LoomAction {
     # each entry must come from New-LoomArgumentType, and arguments with a default must come last
     $firstDefault = -1
     for ($i = 0; $i -lt $ArgumentType.Length; $i++) {
-        if (!(Test-LoomArgumentTypeEntry -ArgumentType $ArgumentType[$i])) {
-            throw "ArgumentType entry $($i + 1) was not created with New-LoomArgumentType."
-        }
+        Assert-LoomTypeRuleKind -Rule $ArgumentType[$i] -Kind Argument -Name "ArgumentType entry $($i + 1)"
 
         if ($ArgumentType[$i].HasDefault) {
             if ($firstDefault -lt 0) {
@@ -577,5 +577,6 @@ function Add-LoomAction {
         MinArguments = $MinArguments
         MaxArguments = $MaxArguments
         ArgumentType = $ArgumentType
+        OutputType   = $OutputType
     }
 }

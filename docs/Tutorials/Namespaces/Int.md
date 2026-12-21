@@ -19,7 +19,15 @@ $variables = @{ count = 7 }
 | `mod(n)` | Remainder | `var:count | int:mod(4)` | `3` |
 | `negate` | Flips the sign | `var:count | int:negate` | `-7` |
 
-Dividing by zero throws an error.
+Dividing by zero throws an error, and so does a result that doesn't fit in an `[int]` (from -2,147,483,648 to 2,147,483,647). Use [double](Double.md) for bigger numbers, or to keep the decimals when dividing:
+
+```powershell
+'{{ 5 | int:divide(2) }} or {{ 5.0 | double:divide(2) }}' | Invoke-Loom
+# 2 or 2.5
+
+'{{ 2147483647 | int:add(1) }}' | Invoke-Loom
+# The 'int:add' action result is too big for an [int]: 2147483648.
+```
 
 ## Range
 

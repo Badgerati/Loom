@@ -22,27 +22,29 @@ function Register-LoomActionIsFilter {
 
     $Parameters.Type = 'Filter'
 
-    Add-LoomAction @Parameters -Name 'string' -ScriptBlock {
+    $boolOutput = New-LoomOutputType -Type ([bool])
+
+    Add-LoomAction @Parameters -Name 'string' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [string]
     }
 
-    Add-LoomAction @Parameters -Name 'bool' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'bool' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [bool]
     }
 
-    Add-LoomAction @Parameters -Name 'int' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'int' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [int]
     }
 
-    Add-LoomAction @Parameters -Name 'double' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'double' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [double]
     }
 
-    Add-LoomAction @Parameters -Name 'array' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'array' -OutputType $boolOutput -ScriptBlock {
         return Test-LoomArray -Value $Loom.Value
     }
 
-    Add-LoomAction @Parameters -Name 'dict' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'dict' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [System.Collections.IDictionary]
     }
 }

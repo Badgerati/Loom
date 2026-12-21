@@ -289,8 +289,9 @@ Describe 'Register-LoomAction' {
         It 'adds a named action with its settings' {
             $sb = { 'x' }
             $argumentType = New-LoomArgumentType -Type ([int])
-            $valueType = New-LoomArgumentType -Type ([string])
-            $namespace | Register-LoomAction -Name 'thing' -Type Filter -ValueType $valueType -MinArguments 1 -MaxArguments 2 -ArgumentType $argumentType -ScriptBlock $sb
+            $valueType = New-LoomValueType -Type ([string])
+            $outputType = New-LoomOutputType -Type ([string])
+            $namespace | Register-LoomAction -Name 'thing' -Type Filter -ValueType $valueType -MinArguments 1 -MaxArguments 2 -ArgumentType $argumentType -OutputType $outputType -ScriptBlock $sb
 
             $action = $namespace.Actions['thing']
             $action.Type | Should-BeString -CaseSensitive 'Filter'
@@ -299,6 +300,7 @@ Describe 'Register-LoomAction' {
             $action.MaxArguments | Should-Be 2
             $action.ArgumentType.Length | Should-Be 1
             $action.ArgumentType[0] | Should-BeSame $argumentType
+            $action.OutputType | Should-BeSame $outputType
             $action.ScriptBlock | Should-BeSame $sb
         }
 
@@ -367,15 +369,27 @@ Describe 'Register-LoomAction' {
         }
 
         It 'throws when ValueType is supplied for a <_> action' -ForEach @('Property', 'Function') {
-            { $namespace | Register-LoomAction -Name 'thing' -Type $_ -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
+            { $namespace | Register-LoomAction -Name 'thing' -Type $_ -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType can only be specified for Filter type actions.'
         }
 
-        It 'throws for a ValueType not created with New-LoomArgumentType' {
-            { $namespace | Register-LoomAction -Name 'thing' -Type Filter -ValueType @{ Type = [string] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType was not created with New-LoomArgumentType.'
+        It 'throws for a ValueType not created with New-LoomValueType' {
+            { $namespace | Register-LoomAction -Name 'thing' -Type Filter -ValueType @{ Type = [string] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType was not created with New-LoomValueType.'
         }
 
-        It 'throws for a lazy ValueType' {
-            { $namespace | Register-LoomAction -Name 'thing' -Type Filter -ValueType (New-LoomArgumentType -Lazy) -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'ValueType cannot be lazy, as the value is always evaluated.'
+        It 'throws for an OutputType not created with New-LoomOutputType' {
+            { $namespace | Register-LoomAction -Name 'thing' -Type Filter -OutputType @{ Type = [string] } -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage 'OutputType was not created with New-LoomOutputType.'
+        }
+
+        It 'throws for a <Parameter> created with <Wrong>' -ForEach @(
+            @{ Parameter = 'ValueType'; Name = 'ValueType'; Right = 'New-LoomValueType'; Wrong = 'New-LoomArgumentType' }
+            @{ Parameter = 'ValueType'; Name = 'ValueType'; Right = 'New-LoomValueType'; Wrong = 'New-LoomOutputType' }
+            @{ Parameter = 'ArgumentType'; Name = 'ArgumentType entry 1'; Right = 'New-LoomArgumentType'; Wrong = 'New-LoomValueType' }
+            @{ Parameter = 'ArgumentType'; Name = 'ArgumentType entry 1'; Right = 'New-LoomArgumentType'; Wrong = 'New-LoomOutputType' }
+            @{ Parameter = 'OutputType'; Name = 'OutputType'; Right = 'New-LoomOutputType'; Wrong = 'New-LoomArgumentType' }
+            @{ Parameter = 'OutputType'; Name = 'OutputType'; Right = 'New-LoomOutputType'; Wrong = 'New-LoomValueType' }
+        ) {
+            $splat = @{ $Parameter = (& $Wrong) }
+            { $namespace | Register-LoomAction -Name 'thing' -Type Filter -MaxArguments 1 @splat -ScriptBlock { 'x' } } | Should-Throw -ExceptionMessage "$($Name) must be created with $($Right), but got one from $($Wrong)."
         }
 
         It 'throws when arguments are supplied for a Property action: <Name>' -ForEach @(
@@ -566,20 +580,20 @@ Describe 'Register-LoomAction' {
         }
 
         It 'throws when a Filter action is piped a value that is not its ValueType' {
-            $namespace | Register-LoomAction -Name 'shout' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { "$($Loom.Value)!" }
+            $namespace | Register-LoomAction -Name 'shout' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock { "$($Loom.Value)!" }
             { Invoke-Loom -Template '{{ 5 | acme.custom:shout }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:shout' action value must be ``[string``], but got ``[int``]."
             { Invoke-Loom -Template '{{ acme.custom:shout(5) }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:shout' action value must be ``[string``], but got ``[int``]."
         }
 
         It 'accepts a value of any one of several types' {
-            $namespace | Register-LoomAction -Name 'half' -Type Filter -ValueType (New-LoomArgumentType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value / 2 }
+            $namespace | Register-LoomAction -Name 'half' -Type Filter -ValueType (New-LoomValueType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value / 2 }
             Invoke-Loom -Template '{{ 5 | acme.custom:half }}|{{ 5.0 | acme.custom:half }}' -Context $context | Should-BeString -CaseSensitive '2.5|2.5'
             { Invoke-Loom -Template '{{ "5" | acme.custom:half }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:half' action value must be ``[int``] or ``[double``], but got ``[string``]."
         }
 
         It 'throws for a null value, unless it allows null' {
-            $namespace | Register-LoomAction -Name 'strict' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock { 'x' }
-            $namespace | Register-LoomAction -Name 'loose' -Type Filter -ValueType (New-LoomArgumentType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value }
+            $namespace | Register-LoomAction -Name 'strict' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock { 'x' }
+            $namespace | Register-LoomAction -Name 'loose' -Type Filter -ValueType (New-LoomValueType -Type ([string]) -AllowNull) -ScriptBlock { $null -eq $Loom.Value }
 
             { Invoke-Loom -Template '{{ null | acme.custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:strict' action value can't be null."
             Invoke-Loom -Template '{{ null | acme.custom:loose }}' -Context $context | Should-BeString -CaseSensitive 'True'
@@ -591,7 +605,7 @@ Describe 'Register-LoomAction' {
         }
 
         It 'uses the ValueType default only when there is no value at all' {
-            $namespace | Register-LoomAction -Name 'greet' -Type Filter -MaxArguments 1 -ValueType (New-LoomArgumentType -Type ([string]) -Default 'World') -ScriptBlock { "Hello, $($Loom.Value)!" }
+            $namespace | Register-LoomAction -Name 'greet' -Type Filter -MaxArguments 1 -ValueType (New-LoomValueType -Type ([string]) -Default 'World') -ScriptBlock { "Hello, $($Loom.Value)!" }
 
             Invoke-Loom -Template '{{ acme.custom:greet }}|{{ "John" | acme.custom:greet }}|{{ acme.custom:greet("Jane") }}' -Context $context | Should-BeString -CaseSensitive 'Hello, World!|Hello, John!|Hello, Jane!'
             { Invoke-Loom -Template '{{ null | acme.custom:greet }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:greet' action value can't be null."
@@ -600,6 +614,73 @@ Describe 'Register-LoomAction' {
         It 'keeps a single-item collection returned with the comma operator' {
             $namespace | Register-LoomAction -Name 'wrap' -Type Filter -ScriptBlock { return , @($Loom.Value) }
             Invoke-Loom -Template '{{ "a" | acme.custom:wrap | is:array }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'checks the output of a <_> action' -ForEach @('Property', 'Function', 'Filter') {
+            $namespace | Register-LoomAction -Name 'good' -Type $_ -OutputType (New-LoomOutputType -Type ([int])) -ScriptBlock { 5 }
+            $namespace | Register-LoomAction -Name 'bad' -Type $_ -OutputType (New-LoomOutputType -Type ([int])) -ScriptBlock { '5' }
+
+            Invoke-Loom -Template '{{ acme.custom:good }}' -Context $context | Should-BeString -CaseSensitive '5'
+            { Invoke-Loom -Template '{{ acme.custom:bad }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:bad' action output must be ``[int``], but got ``[string``]."
+        }
+
+        It 'checks the output of a wildcard action, naming the action used' {
+            $namespace | Register-LoomAction -Type Property -OutputType (New-LoomOutputType -Type ([int])) -ScriptBlock { 'x' }
+            { Invoke-Loom -Template '{{ acme.custom:port }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:port' action output must be ``[int``], but got ``[string``]."
+        }
+
+        It 'accepts output of any one of several types' {
+            $namespace | Register-LoomAction -Name 'echo' -Type Filter -OutputType (New-LoomOutputType -Type ([int]), ([double])) -ScriptBlock { $Loom.Value }
+            Invoke-Loom -Template '{{ 5 | acme.custom:echo }}|{{ 5.5 | acme.custom:echo }}' -Context $context | Should-BeString -CaseSensitive '5|5.5'
+            { Invoke-Loom -Template '{{ "5" | acme.custom:echo }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:echo' action output must be ``[int``] or ``[double``], but got ``[string``]."
+        }
+
+        It 'throws for null output, or none, unless it allows null' {
+            $namespace | Register-LoomAction -Name 'strict' -Type Filter -OutputType (New-LoomOutputType) -ScriptBlock { $null }
+            $namespace | Register-LoomAction -Name 'nothing' -Type Filter -OutputType (New-LoomOutputType -Type ([string])) -ScriptBlock {}
+            $namespace | Register-LoomAction -Name 'loose' -Type Filter -OutputType (New-LoomOutputType -Type ([string]) -AllowNull) -ScriptBlock {}
+
+            { Invoke-Loom -Template '{{ acme.custom:strict }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:strict' action output can't be null."
+            { Invoke-Loom -Template '{{ acme.custom:nothing }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:nothing' action output can't be null."
+            Invoke-Loom -Template '{{ acme.custom:loose | isnull }}' -Context $context | Should-BeString -CaseSensitive 'True'
+        }
+
+        It 'throws, with a hint, for an array that was unrolled' {
+            $hint = 'To return an array, use "return , $array", so that it isn''t unrolled.'
+            $arrayType = New-LoomOutputType -Type ([array])
+            $namespace | Register-LoomAction -Name 'one' -Type Filter -OutputType $arrayType -ScriptBlock { return @(1) }
+            $namespace | Register-LoomAction -Name 'none' -Type Filter -OutputType $arrayType -ScriptBlock { return @() }
+            $namespace | Register-LoomAction -Name 'kept' -Type Filter -OutputType $arrayType -ScriptBlock { return , @(1) }
+            $namespace | Register-LoomAction -Name 'empty' -Type Filter -OutputType $arrayType -ScriptBlock { return , @() }
+
+            { Invoke-Loom -Template '{{ acme.custom:one }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:one' action output must be ``[array``], but got ``[int``]. $($hint)"
+            { Invoke-Loom -Template '{{ acme.custom:none }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:none' action output can't be null. $($hint)"
+            Invoke-Loom -Template '{{ acme.custom:kept | length }}{{ acme.custom:empty | length }}' -Context $context | Should-BeString -CaseSensitive '10'
+        }
+
+        It 'catches other output from the script block' {
+            $namespace | Register-LoomAction -Name 'stray' -Type Filter -OutputType (New-LoomOutputType -Type ([string])) -ScriptBlock {
+                $list = [System.Collections.ArrayList]::new()
+                $list.Add('x')
+                return 'hi'
+            }
+
+            { Invoke-Loom -Template '{{ acme.custom:stray }}' -Context $context } | Should-Throw -ExceptionMessage "The 'acme.custom:stray' action output must be ``[string``], but got ``[array``]."
+        }
+
+        It 'does not check the output of an action that leaves a loop' {
+            $strict = New-LoomOutputType -Type ([string])
+            $namespace | Register-LoomAction -Name 'leave' -Type Function -OutputType $strict -ScriptBlock { Exit-LoomLoop -Loom $Loom }
+            $namespace | Register-LoomAction -Name 'lazy' -Type Function -MinArguments 1 -MaxArguments 1 -ArgumentType (New-LoomArgumentType -Lazy) -OutputType $strict -ScriptBlock { Invoke-LoomArgument -Loom $Loom -Index 0 }
+
+            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:leave) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
+            Invoke-Loom -Template '{{ [1, 2] | foreach(acme.custom:lazy(break())) | length }}' -Context $context | Should-BeString -CaseSensitive '0'
+            Invoke-Loom -Template '{{ @foreach [1, 2] }}a{{ acme.custom:leave }}b{{ @end }}' -Context $context | Should-BeString -CaseSensitive 'a'
+        }
+
+        It 'allows any output without an OutputType' {
+            $namespace | Register-LoomAction -Name 'any' -Type Filter -ScriptBlock { $Loom.Value }
+            Invoke-Loom -Template '{{ null | acme.custom:any | isnull }}{{ 5 | acme.custom:any }}' -Context $context | Should-BeString -CaseSensitive 'True5'
         }
 
         It 'throws the error thrown by an action' {

@@ -485,6 +485,7 @@ Describe 'New-LoomStatementBranch' {
 
     It 'throws for an argument type that was not created with New-LoomArgumentType' {
         { New-LoomStatementBranch -Name 'x' -ArgumentType @{} } | Should-Throw -ExceptionMessage 'ArgumentType was not created with New-LoomArgumentType.'
+        { New-LoomStatementBranch -Name 'x' -ArgumentType (New-LoomValueType) } | Should-Throw -ExceptionMessage 'ArgumentType must be created with New-LoomArgumentType, but got one from New-LoomValueType.'
     }
 }
 

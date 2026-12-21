@@ -21,7 +21,7 @@ function Register-LoomActionEnvProperty {
 
     $Parameters.Type = 'Property'
 
-    Add-LoomAction @Parameters -ScriptBlock {
+    Add-LoomAction @Parameters -OutputType (New-LoomOutputType -Type ([string]) -AllowNull) -ScriptBlock {
         $result = [System.Environment]::GetEnvironmentVariable($Loom.Name)
         if ([string]::IsNullOrEmpty($result)) {
             return $null

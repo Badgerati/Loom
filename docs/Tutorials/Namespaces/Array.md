@@ -24,7 +24,8 @@ Arrays can also be written in a template, as [array literals](../Template-Syntax
 | `length`\* | Number of items | `var:tags | length` | `3` |
 | `isempty`\* | Whether it's empty | `var:tags | isempty` | `False` |
 | `get(index)`\* | Item at an index; negative counts from the end | `var:tags | get(-1)` | `prod` |
-| `contains(item)`\* | Contains the item (case-sensitive) | `var:tags | contains("api")` | `True` |
+| `contains(item)`\* | Contains an item that's [equal](../Logic.md#comparisons), ignoring case | `var:tags | contains("api")` | `True` |
+| `ccontains(item)`\* | The same, but case must match | `var:tags | ccontains("API")` | `False` |
 | `matches(pattern)`\* | Any item matches a regex | `var:tags | matches("^pr")` | `True` |
 | `upper`, `lower`\* | Changes the case of every item | `var:tags | upper | join(",")` | `WEB,API,PROD` |
 

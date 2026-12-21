@@ -448,7 +448,7 @@ function Invoke-LoomResolverAction {
                 $Value = $action.ValueType.Default
             }
 
-            Assert-LoomArgumentValue -ArgumentType $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
+            Assert-LoomTypeRule -Rule $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
         }
     }
 
@@ -493,7 +493,7 @@ function Invoke-LoomResolverAction {
             }
         }
 
-        Assert-LoomArgumentValue -ArgumentType $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
+        Assert-LoomTypeRule -Rule $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
         $values.Add($argumentValue)
     }
 
@@ -559,9 +559,18 @@ function Invoke-LoomResolverAction {
 
     # return the result as a single object, so a collection isn't unrolled - actions that return a collection
     # must do so with "return ,$collection", otherwise a single-item collection arrives here as its item
-    switch ($result.Count) {
-        0 { return $null }
-        1 { return , $result[0] }
-        default { return , @($result) }
+    $output = $null
+    if ($result.Count -eq 1) {
+        $output = $result[0]
     }
+    elseif ($result.Count -gt 1) {
+        $output = @($result)
+    }
+
+    # check the output against its rules, unless the action left a loop's pass, such as "break", as then it has none
+    if (($null -ne $action.OutputType) -and ($null -eq $Context.LoopSignal)) {
+        Assert-LoomTypeRule -Rule $action.OutputType -Value $output -Description "The '$($actionName)' action output"
+    }
+
+    return , $output
 }

@@ -374,7 +374,7 @@ first. An action is one of three types:
 
 Actions take no arguments by default. Declare how many they take with MinArguments and MaxArguments, and the rules
 for each one with ArgumentType. Loom checks the count, evaluates each argument, and checks its type before the action
-runs, so the action doesn't need to.
+runs, so the action doesn't need to. The rules for its output can be set with OutputType.
 
 The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
 ("collection.namespace:name") keys, plus Name for wildcard actions, and Break and Continue for ones that loop, set by
@@ -392,10 +392,9 @@ requested name is available as $Loom.Name.
 The type of action: Property, Function, or Filter.
 
 .PARAMETER ValueType
-The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+The rules for a Filter action's value, created with New-LoomValueType: its types, whether it can be null, and its
 default when there's no value (nothing piped, and no arguments). A value that breaks them throws an error before the
-action runs. It can't be lazy, as the value is always evaluated. When omitted, the value can be anything, including
-null. Only valid for Filter actions.
+action runs. When omitted, the value can be anything, including null. Only valid for Filter actions.
 
 .PARAMETER MinArguments
 The fewest arguments the action takes, from 0 (the default). Fewer throws an error. For a Function, a piped value
@@ -409,6 +408,11 @@ The rules for each argument, by position, created with New-LoomArgumentType: its
 default, and whether it's evaluated lazily. The last entry also applies to any arguments after it. Arguments without
 an entry can be any type, but not null. Only valid for Function and Filter actions.
 
+.PARAMETER OutputType
+The rules for what the action outputs, created with New-LoomOutputType: its types, and whether it can be null. Output that
+breaks them throws an error, and is never converted. When omitted, the output can be anything, including null. Valid for
+every type of action.
+
 .PARAMETER ScriptBlock
 The logic of the action. Its output is the action's result.
 
@@ -420,7 +424,7 @@ $context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
 $context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'greet'
 
 $context | Get-LoomNamespace -Collection 'acme' -Name 'greet' |
-    Register-LoomAction -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
+    Register-LoomAction -Name 'hello' -Type Filter -ValueType (New-LoomValueType -Type ([string])) -ScriptBlock {
         "Hello, $($Loom.Value)!"
     }
 
@@ -481,6 +485,10 @@ function Register-LoomAction {
         [hashtable[]]
         $ArgumentType = @(),
 
+        [Parameter()]
+        [hashtable]
+        $OutputType = $null,
+
         [Parameter(Mandatory = $true)]
         [scriptblock]
         $ScriptBlock,
@@ -505,6 +513,7 @@ function Register-LoomAction {
         MinArguments = $MinArguments
         MaxArguments = $MaxArguments
         ArgumentType = $ArgumentType
+        OutputType   = $OutputType
         ScriptBlock  = $ScriptBlock
     }
 
