@@ -1,7 +1,7 @@
 # New-LoomArgumentType
 
 ## SYNOPSIS
-Creates the rules for one argument of a Loom action.
+Creates the rules for one argument of a Loom action or statement.
 
 ## SYNTAX
 
@@ -14,6 +14,8 @@ New-LoomArgumentType [[-Type] <Type[]>] [[-Default] <Object>] [-AllowNull] [-Laz
 Creates the rules for one argument of an action, for Register-LoomAction's ArgumentType parameter, which takes one
 entry per argument position.
 The last entry also applies to any arguments after it.
+It's also used for the argument of
+a statement, and of its branches and end, with Register-LoomStatement, New-LoomStatementBranch and New-LoomStatementEnd.
 
 By default, an argument can be any type, can't be null, must be supplied (within the action's MinArguments), and is
 evaluated before the action runs, so $Loom.Arguments holds its value.
@@ -22,16 +24,16 @@ evaluated before the action runs, so $Loom.Arguments holds its value.
 
 ### EXAMPLE 1
 ```powershell
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' | Register-LoomAction -Name 'hello' -Type Filter -MaxArguments 1 -ArgumentType @(
     New-LoomArgumentType -Type ([string]) -Default 'Hello'
 ) -ScriptBlock {
     "$($Loom.Arguments[0]), $($Loom.Value)!"
-} -NoPassThru
+}
 ```
 
 ### EXAMPLE 2
 ```powershell
-New-LoomArgumentType -Type ([double]), ([int]) -AllowNull
+New-LoomArgumentType -Type ([string]), ([int]) -AllowNull
 ```
 
 ## PARAMETERS
@@ -43,6 +45,12 @@ When omitted, any type is accepted.
 Array
 types (\[array\], \[object\[\]\] or \[System.Collections.IEnumerable\]) accept any collection, but not strings or
 dictionaries.
+
+A number of another type is converted to the type given: \[int\] also accepts a \[long\] that fits, \[long\] an \[int\], and
+\[decimal\] either of them.
+Decimals in a template are a \[decimal\], and one can also be asked for as a \[double\].
+The
+action always gets the type it asked for.
 
 ```yaml
 Type: Type[]

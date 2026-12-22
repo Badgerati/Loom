@@ -1,3 +1,13 @@
+# Templates: tokenising into Text and Expression tokens (each Expression token with the Line it starts on), and
+# rendering them. Get-LoomTemplateNode tokenises and builds the statement tree (src/Private/Statements.ps1), and
+# Invoke-LoomTemplate renders it.
+#
+# - Trim markers: {{- and -}} trim the neighbouring template text (never the expression's output), by
+#   Defaults.TrimMode: All (default, like Jinja), Line or Space. The '-' must touch the braces, so {{ -1 }} is a
+#   negative number. An empty expression outputs nothing.
+# - Scripts (-AsScript, or a .loom -Path) are one block: no {{ }}, no trim markers.
+# - Multiple statements in a block (top-level ';') render in fresh pipelines and join with nothing between.
+
 function ConvertFrom-LoomTemplate {
     param(
         [Parameter(Mandatory = $true)]
@@ -10,9 +20,12 @@ function ConvertFrom-LoomTemplate {
         $TrimMode = 'All'
     )
 
-    # keep track of the current position in the template
+    # keep track of the current position in the template, and of the line number at a position, for errors
     $currentIndex = 0
     $tokens = [System.Collections.Generic.List[hashtable]]::new()
+
+    $line = 1
+    $lineIndex = 0
 
     while ($currentIndex -lt $Template.Length) {
         # find the next "{{", if there isn't one the rest is text
@@ -48,10 +61,16 @@ function ConvertFrom-LoomTemplate {
             $expression = $expression.Substring(0, $expression.Length - 1)
         }
 
-        # emit the block as an Expression token - it can hold several expressions, split on ";" when it's rendered
+        # the line the block's expression starts on, after any leading whitespace
+        $valueIndex = $start + 2 + [int]$trimLeft + ($expression.Length - $expression.TrimStart().Length)
+        $line += Get-LoomLineBreakCount -Value $Template -Start $lineIndex -End $valueIndex
+        $lineIndex = $valueIndex
+
+        # emit the block as an Expression token - it can hold several statements, split on ";"
         $tokens.Add(@{
                 Type  = 'Expression'
                 Value = $expression.Trim()
+                Line  = $line
                 Trim  = @{
                     Left  = $trimLeft
                     Right = $trimRight
@@ -97,6 +116,32 @@ function ConvertFrom-LoomTemplate {
     }
 }
 
+function Get-LoomLineBreakCount {
+    param(
+        [Parameter()]
+        [string]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Start,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $End
+    )
+
+    # the number of "\n" in the value from Start up to, but not including, End
+    $count = 0
+    for ($i = $Start; $i -lt $End; $i++) {
+        if ($Value[$i] -eq "`n") {
+            $count++
+        }
+    }
+
+    return $count
+}
+
 function Find-LoomTemplateBlockEnd {
     param(
         [Parameter(Mandatory = $true)]
@@ -110,12 +155,11 @@ function Find-LoomTemplateBlockEnd {
 
     # find the "}}" that closes a block, skipping any inside a string - so "{{ '}}' }}" closes at the last "}}"
     $quote = $null
-    $isEscaped = $false
 
     for ($i = $Start; $i -lt $Template.Length; $i++) {
         $char = $Template[$i]
 
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -126,8 +170,6 @@ function Find-LoomTemplateBlockEnd {
         elseif (($null -eq $quote) -and ($char -eq '}') -and ($i + 1 -lt $Template.Length) -and ($Template[$i + 1] -eq '}')) {
             return $i
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     # a string that's never closed, such as the apostrophe in "{{ don't }}", would hide every "}}" - so fall back to
@@ -197,4 +239,68 @@ function Remove-LoomTemplateWhitespace {
     }
 
     return $Value
+}
+
+function Get-LoomTemplateToken {
+    param(
+        [Parameter()]
+        [string]
+        $Template,
+
+        [Parameter(Mandatory = $true)]
+        [string]
+        $TrimMode,
+
+        [switch]
+        $AsScript
+    )
+
+    if ([string]::IsNullOrEmpty($Template)) {
+        return , @()
+    }
+
+    # a script is all expressions, so it's one block. trim markers are applied while tokenising
+    if ($AsScript) {
+        return , @(@{ Type = 'Expression'; Value = $Template; Line = 1 })
+    }
+
+    return , @(ConvertFrom-LoomTemplate -Template $Template -TrimMode $TrimMode)
+}
+
+function Get-LoomTemplateNode {
+    param(
+        [Parameter()]
+        [string]
+        $Template,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context,
+
+        [switch]
+        $AsScript
+    )
+
+    # tokenise the template, then build its tree of statements (src/Private/Statements.ps1) - checking its structure
+    # and parsing every expression, before anything renders
+    $tokens = Get-LoomTemplateToken -Template $Template -TrimMode $Context.Defaults.TrimMode -AsScript:$AsScript
+    return , (ConvertTo-LoomTemplateNode -Tokens $tokens -Context $Context)
+}
+
+function Invoke-LoomTemplate {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [object]
+        $Nodes,
+
+        [Parameter(Mandatory = $true)]
+        [hashtable]
+        $Context
+    )
+
+    # render the tree, starting with new metadata
+    $builder = [System.Text.StringBuilder]::new()
+    Invoke-LoomTemplateNode -Nodes $Nodes -Context $Context -Builder $builder
+    return $builder.ToString()
 }

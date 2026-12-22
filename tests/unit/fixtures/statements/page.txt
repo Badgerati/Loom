@@ -1,0 +1,5 @@
+Items:
+{{ @foreach var:items }}
+{{ template:include("partials/item.txt", <name: each:value, index: each:index>) }}
+{{ @end }}
+Done

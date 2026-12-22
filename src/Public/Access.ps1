@@ -1,30 +1,27 @@
 <#
 .SYNOPSIS
-Allows only the approved namespaces in a Loom context.
+Allows every namespace in the approved collections of a Loom context.
 
 .DESCRIPTION
-Adds namespaces to the context's approved list. Once any namespace is approved, templates can only use approved
-namespaces; any other namespace throws an error. While no namespace is approved, all namespaces are allowed. A
-namespace that's also denied with Deny-LoomNamespace stays denied. Calls add to the list, so they can be chained.
-
-The namespace must already be registered, and an alias can be used in place of its name. Rules apply to what
-templates write: a generic "loom" action, such as "upper", still works on its value even if the namespace it
-passes the work to, such as "string", isn't approved.
+Adds collections to the context's approved list, which approves every namespace in them, including any registered
+later. Once any collection or namespace is approved, templates can only use a namespace when it, or its collection, is
+approved; any other throws an error. Anything that's also denied stays denied. Calls add to the list, so they can be
+chained.
 
 .PARAMETER Context
 The context to update. Can be piped in.
 
-.PARAMETER Namespace
-The names, or aliases, of the namespaces to approve.
+.PARAMETER Name
+The names of the collections to approve: "loom" for the built-in one, or any that are registered.
 
 .PARAMETER PassThru
 When supplied, the context is returned, so further calls can be chained.
 
 .EXAMPLE
-$context = New-LoomContext | Approve-LoomNamespace -Namespace 'loom', 'var', 'string' -PassThru
-'{{ var:name | upper }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+$context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+$context | Approve-LoomCollection -Name 'loom', 'acme'
 #>
-function Approve-LoomNamespace {
+function Approve-LoomCollection {
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
@@ -35,13 +32,116 @@ function Approve-LoomNamespace {
         [Parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string[]]
+        $Name,
+
+        [switch]
+        $PassThru
+    )
+
+    Add-LoomAccessCollection -Context $Context -Name $Name -Rule 'Approve'
+
+    if ($PassThru) {
+        return $Context
+    }
+}
+
+<#
+.SYNOPSIS
+Blocks every namespace and statement in a collection of a Loom context.
+
+.DESCRIPTION
+Adds collections to the context's denied list. Templates that use any namespace or control statement in a denied
+collection throw an error. Denying "loom" blocks the built-in statements, such as "@if", as well as the built-in actions,
+even if the collection or the namespace is also approved. Calls add to the list, so they can be chained.
+
+.PARAMETER Context
+The context to update. Can be piped in.
+
+.PARAMETER Name
+The names of the collections to deny: "loom" for the built-in one, or any that are registered.
+
+.PARAMETER PassThru
+When supplied, the context is returned, so further calls can be chained.
+
+.EXAMPLE
+$context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+$context | Deny-LoomCollection -Name 'acme'
+#>
+function Deny-LoomCollection {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipeline = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string[]]
+        $Name,
+
+        [switch]
+        $PassThru
+    )
+
+    Add-LoomAccessCollection -Context $Context -Name $Name -Rule 'Deny'
+
+    if ($PassThru) {
+        return $Context
+    }
+}
+
+<#
+.SYNOPSIS
+Allows only the approved namespaces in a Loom context.
+
+.DESCRIPTION
+Adds namespaces to the context's approved list. Once any namespace is approved, templates can only use approved
+namespaces, or those in a collection approved with Approve-LoomCollection; any other namespace throws an error. While
+nothing is approved, all namespaces are allowed. A namespace that's also denied, or is in a denied collection, stays
+denied. Calls add to the list, so they can be chained.
+
+The namespace must already be registered, and an alias can be used in place of its name.
+
+.PARAMETER Context
+The context to update. Can be piped in.
+
+.PARAMETER Collection
+The collection the namespaces are in. The default is "loom", the built-in one.
+
+.PARAMETER Namespace
+The names, or aliases, of the namespaces to approve.
+
+.PARAMETER PassThru
+When supplied, the context is returned, so further calls can be chained.
+
+.EXAMPLE
+$context = New-LoomContext | Approve-LoomNamespace -Namespace 'core', 'var', 'string' -PassThru
+'{{ var:name | string:upper }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+#>
+function Approve-LoomNamespace {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory = $true, Position = 0, ValueFromPipeline = $true)]
+        [hashtable]
+        $Context,
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Collection = 'loom',
+
+        [Parameter(Mandatory = $true)]
+        [ValidateNotNullOrEmpty()]
+        [string[]]
         $Namespace,
 
         [switch]
         $PassThru
     )
 
-    Add-LoomAccessNamespace -Context $Context -Namespace $Namespace -Rule 'Approve'
+    Add-LoomAccessNamespace -Context $Context -Collection $Collection -Namespace $Namespace -Rule 'Approve'
 
     if ($PassThru) {
         return $Context
@@ -62,6 +162,9 @@ around a denied namespace through its alias.
 .PARAMETER Context
 The context to update. Can be piped in.
 
+.PARAMETER Collection
+The collection the namespaces are in. The default is "loom", the built-in one.
+
 .PARAMETER Namespace
 The names, or aliases, of the namespaces to deny.
 
@@ -80,6 +183,11 @@ function Deny-LoomNamespace {
         [hashtable]
         $Context,
 
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Collection = 'loom',
+
         [Parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string[]]
@@ -89,7 +197,7 @@ function Deny-LoomNamespace {
         $PassThru
     )
 
-    Add-LoomAccessNamespace -Context $Context -Namespace $Namespace -Rule 'Deny'
+    Add-LoomAccessNamespace -Context $Context -Collection $Collection -Namespace $Namespace -Rule 'Deny'
 
     if ($PassThru) {
         return $Context
@@ -113,6 +221,9 @@ The namespace must already be registered, and an alias can be used in place of i
 
 .PARAMETER Context
 The context to update. Can be piped in.
+
+.PARAMETER Collection
+The collection the namespace is in. The default is "loom", the built-in one.
 
 .PARAMETER Namespace
 The name, or alias, of the namespace the actions belong to.
@@ -141,6 +252,11 @@ function Approve-LoomAction {
         [hashtable]
         $Context,
 
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Collection = 'loom',
+
         [Parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string]
@@ -155,7 +271,7 @@ function Approve-LoomAction {
         $PassThru
     )
 
-    Add-LoomAccessAction -Context $Context -Namespace $Namespace -Name $Name -Rule 'Approve'
+    Add-LoomAccessAction -Context $Context -Collection $Collection -Namespace $Namespace -Name $Name -Rule 'Approve'
 
     if ($PassThru) {
         return $Context
@@ -175,13 +291,13 @@ The name is what a template writes after "namespace:". For most namespaces that'
 "string:random". For "env" and "var" it's the name of the environment variable or variable, such as "PATH" in
 "env:PATH". Names can use wildcards, such as "*TOKEN*", and are matched without case.
 
-Rules apply to what templates write: denying "string:upper" doesn't stop the generic "loom:upper" from passing a
-string to it, so deny both to block it completely.
-
 The namespace must already be registered, and an alias can be used in place of its name.
 
 .PARAMETER Context
 The context to update. Can be piped in.
+
+.PARAMETER Collection
+The collection the namespace is in. The default is "loom", the built-in one.
 
 .PARAMETER Namespace
 The name, or alias, of the namespace the actions belong to.
@@ -204,6 +320,11 @@ function Deny-LoomAction {
         [hashtable]
         $Context,
 
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [string]
+        $Collection = 'loom',
+
         [Parameter(Mandatory = $true)]
         [ValidateNotNullOrEmpty()]
         [string]
@@ -218,7 +339,7 @@ function Deny-LoomAction {
         $PassThru
     )
 
-    Add-LoomAccessAction -Context $Context -Namespace $Namespace -Name $Name -Rule 'Deny'
+    Add-LoomAccessAction -Context $Context -Collection $Collection -Namespace $Namespace -Name $Name -Rule 'Deny'
 
     if ($PassThru) {
         return $Context

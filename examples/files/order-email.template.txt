@@ -1,14 +1,14 @@
-Hi {{ var:customer | dict:get("name") | split | get(0) }},
+Hi {{ var:customer | dict:get("name") | string:split | array:get(0) }},
 
 Thanks for your order #{{ var:order | dict:get("id") }}! Here's what you bought:
 
-{{ var:order | dict:get("items") | foreach(each:value | dict:get("quantity") | as:string | str:append(" x ") | str:append(each:value | dict:get("name")) | str:prepend("  - ")) }}
+{{ var:order | dict:get("items") | foreach(each:value | dict:get("quantity") | as:string | string:append(" x ") | string:append(each:value | dict:get("name")) | string:prepend("  - ")) }}
 
-{{ var:order | dict:get("items") | length | gt(1) | ternary("They", "It") }} will be sent to:
+{{ var:order | dict:get("items") | array:length | gt(1) | ternary("They", "It") }} will be sent to:
 
-{{ var:customer | dict:get("address") | str:indent(2) }}
+{{ var:customer | dict:get("address") | string:indent(2) }}
 
-Total: {{ var:order | dict:get("total") | double:round(2) | as:string | str:append(" GBP") }}{{ var:order | dict:get("discount") | isnull | ternary("", var:order | dict:get("discount") | str:wrap(" (with discount code ", ")")) }}
+Total: {{ var:order | dict:get("total") | decimal:round(2) | as:string | string:append(" GBP") }}{{ var:order | dict:get("discount") | isnull | ternary("", var:order | dict:get("discount") | string:wrap(" (with discount code ", ")")) }}
 
 {{ var:customer | dict:get("member") | default(false) | ternary("As a member, your next order ships free!", "Join our members' club for free shipping!") }}
 

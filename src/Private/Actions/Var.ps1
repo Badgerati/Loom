@@ -2,16 +2,13 @@ function Register-LoomActionVar {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'var'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'var' -Alias 'v')
     }
 
-    Register-LoomNamespace @params -Alias 'v'
     Register-LoomActionVarProperty -Parameters $params
 }
 
@@ -24,11 +21,7 @@ function Register-LoomActionVarProperty {
 
     $Parameters.Type = 'Property'
 
-    Register-LoomAction @Parameters -Name '*' -ScriptBlock {
-        if (!$Loom.Context.Variables.ContainsKey($Loom.Name)) {
-            return $null
-        }
-
-        return , $Loom.Context.Variables[$Loom.Name]
+    Add-LoomAction @Parameters -Name '*' -ScriptBlock {
+        return Read-LoomVariable -Context $Loom.Context -Name $Loom.Name
     }
 }

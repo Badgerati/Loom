@@ -21,7 +21,7 @@ Invoke-Loom -Path (Join-Path $PSScriptRoot 'files/order-summary.loom') -Variable
 # Several expressions can also share one block in a normal template.
 ''
 '----- in a template -----'
-'{{ var:items | length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables $variables
+'{{ var:items | array:length | var("count"); "Items: "; var:count }}' | Invoke-Loom -Variables $variables
 
 # And -AsScript runs any string or file as a script.
 ''

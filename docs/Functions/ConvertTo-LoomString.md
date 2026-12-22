@@ -12,13 +12,22 @@ ConvertTo-LoomString [[-Value] <Object>] [<CommonParameters>]
 ## DESCRIPTION
 Converts a value to the string written into the template output.
 $null becomes an empty string, strings are
-returned unchanged, and any other value is formatted with Out-String, with trailing whitespace removed.
+returned unchanged, bools become "true" or "false", numbers always use "." for decimals, and dictionaries, such as hashtables, become compact JSON (for
+example {"name":"John","age":42}).
+In an array, each item is on its own line.
+Any other value is formatted with
+Out-String, with trailing whitespace removed.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
 ConvertTo-LoomString -Value @(1, 2, 3)
+```
+
+### EXAMPLE 2
+```powershell
+ConvertTo-LoomString -Value ([ordered]@{ name = 'John'; tags = @('a', 'b') })
 ```
 
 ## PARAMETERS

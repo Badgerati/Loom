@@ -1,28 +1,30 @@
 # Register-LoomAction
 
 ## SYNOPSIS
-Registers an action in a namespace of a Loom context.
+Registers an action in a custom namespace.
 
 ## SYNTAX
 
 ### Partial (Default)
 ```powershell
-Register-LoomAction [-Context] <Hashtable> -Namespace <String> -Type <String> [-ValueType <Hashtable>]
- [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] -ScriptBlock <ScriptBlock>
- [-NoPassThru] [<CommonParameters>]
+Register-LoomAction [-Namespace] <Hashtable> -Type <String> [-ValueType <Hashtable>] [-MinArguments <Int32>]
+ [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] [-OutputType <Hashtable>] -ScriptBlock <ScriptBlock>
+ [-PassThru] [<CommonParameters>]
 ```
 
 ### Full
 ```powershell
-Register-LoomAction [-Context] <Hashtable> -Namespace <String> -Name <String> -Type <String>
- [-ValueType <Hashtable>] [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>]
- -ScriptBlock <ScriptBlock> [-NoPassThru] [<CommonParameters>]
+Register-LoomAction [-Namespace] <Hashtable> -Name <String> -Type <String> [-ValueType <Hashtable>]
+ [-MinArguments <Int32>] [-MaxArguments <Int32>] [-ArgumentType <Hashtable[]>] [-OutputType <Hashtable>]
+ -ScriptBlock <ScriptBlock> [-PassThru] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Registers an action that templates can call as "namespace:name".
-The namespace must already exist; create it with
-Register-LoomNamespace first.
+Registers an action that templates can call as "collection.namespace:name".
+Pipe in the namespace, from
+Get-LoomNamespace.
+Registering an action that already exists throws an error; remove it with Unregister-LoomAction
+first.
 An action is one of three types:
 
 - Property: used only at the start of a pipeline, with no arguments.
@@ -32,7 +34,7 @@ A piped value becomes its first argument, so
   "10 | string:random" is the same as "string:random(10)".
 - Filter: used anywhere and can take arguments.
 It works on the piped value; when nothing is piped, its first
-  argument becomes the value, so "upper(var:name)" is the same as "var:name | upper".
+  argument becomes the value, so "string:upper(var:name)" is the same as "var:name | string:upper".
 The value's rules can be
   set with ValueType.
 
@@ -41,9 +43,11 @@ Declare how many they take with MinArguments and MaxArguments, and the rules
 for each one with ArgumentType.
 Loom checks the count, evaluates each argument, and checks its type before the action
 runs, so the action doesn't need to.
+The rules for its output can be set with OutputType.
 
 The ScriptBlock reads its input from a $Loom hashtable with Value, Arguments, Context, Namespace, Metadata and Action
-("namespace:name") keys, plus Name for wildcard actions.
+("collection.namespace:name") keys, plus Name for wildcard actions, and Break and Continue for ones that loop, set by
+Invoke-LoomArgument -Loop.
 Arguments holds the evaluated arguments, plus the default of
 any that weren't supplied.
 A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loom -Index 0.
@@ -52,38 +56,44 @@ A lazy argument isn't evaluated: evaluate it with Invoke-LoomArgument -Loom $Loo
 
 ### EXAMPLE 1
 ```powershell
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'hello' -Type Filter -ValueType (New-LoomArgumentType -Type ([string])) -ScriptBlock {
-    "Hello, $($Loom.Value)!"
-} -NoPassThru
-'{{ var:name | greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+$context = New-LoomContext | Register-LoomCollection -Name 'acme' -PassThru
+$context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'greet'
 ```
+
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' |
+    Register-LoomAction -Name 'hello' -Type Filter -ValueType (New-LoomValueType -Type (\[string\])) -ScriptBlock {
+        "Hello, $($Loom.Value)!"
+    }
+
+'{{ var:name | acme.greet:hello }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 
 ### EXAMPLE 2
 ```powershell
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'greet'
-$context | Register-LoomAction -Namespace 'greet' -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
-    New-LoomArgumentType -Type ([string])
-    New-LoomArgumentType -Type ([string]) -Default '!'
-) -ScriptBlock {
-    "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
-} -NoPassThru
-'{{ var:name | greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
+$context | Get-LoomNamespace -Collection 'acme' -Name 'greet' |
+    Register-LoomAction -Name 'say' -Type Filter -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([string])
+        New-LoomArgumentType -Type ([string]) -Default '!'
+    ) -ScriptBlock {
+        "$($Loom.Arguments[0]), $($Loom.Value)$($Loom.Arguments[1])"
+    }
 ```
+
+'{{ var:name | acme.greet:say("Hi") }}' | Invoke-Loom -Context $context -Variables @{ name = 'John' }
 
 ### EXAMPLE 3
 ```powershell
-$context = New-LoomContext | Register-LoomNamespace -Namespace 'setting'
-$context | Register-LoomAction -Namespace 'setting' -Type Property -ScriptBlock {
+$context | Get-LoomCollection -Name 'acme' | Register-LoomNamespace -Name 'setting'
+$context | Get-LoomNamespace -Collection 'acme' -Name 'setting' | Register-LoomAction -Type Property -ScriptBlock {
     @{ timeout = 30; retries = 3 }[$Loom.Name]
-} -NoPassThru
-'{{ setting:timeout }}' | Invoke-Loom -Context $context
+}
 ```
+
+'{{ acme.setting:timeout }}' | Invoke-Loom -Context $context
 
 ## PARAMETERS
 
-### -Context
-The context to register the action in.
+### -Namespace
+The namespace to register the action in, from Get-LoomNamespace.
 Can be piped in.
 
 ```yaml
@@ -98,23 +108,9 @@ Accept pipeline input: True (ByValue)
 Accept wildcard characters: False
 ```
 
-### -Namespace
-The namespace to register the action in.
-
-```yaml
-Type: String
-Parameter Sets: (All)
-Aliases:
-
-Required: True
-Position: Named
-Default value: None
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
 ### -Name
 The name of the action.
+It must start with a letter, and can only have letters, digits and "_".
 When omitted, the action is a wildcard that handles any name in the namespace, and the
 requested name is available as $Loom.Name.
 
@@ -146,13 +142,11 @@ Accept wildcard characters: False
 ```
 
 ### -ValueType
-The rules for a Filter action's value, created with New-LoomArgumentType: its types, whether it can be null, and its
+The rules for a Filter action's value, created with New-LoomValueType: its types, whether it can be null, and its
 default when there's no value (nothing piped, and no arguments).
 A value that breaks them throws an error before the
 action runs.
-It can't be lazy, as the value is always evaluated.
-When omitted, the value can be anything, including
-null.
+When omitted, the value can be anything, including null.
 Only valid for Filter actions.
 
 ```yaml
@@ -222,6 +216,26 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -OutputType
+The rules for what the action outputs, created with New-LoomOutputType: its types, and whether it can be null.
+Output that
+breaks them throws an error, and is never converted.
+When omitted, the output can be anything, including null.
+Valid for
+every type of action.
+
+```yaml
+Type: Hashtable
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -ScriptBlock
 The logic of the action.
 Its output is the action's result.
@@ -238,8 +252,8 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -NoPassThru
-When supplied, the context is not returned.
+### -PassThru
+When supplied, the namespace is returned, so further actions can be chained.
 
 ```yaml
 Type: SwitchParameter

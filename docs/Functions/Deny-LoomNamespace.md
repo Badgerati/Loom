@@ -6,7 +6,7 @@ Blocks namespaces in a Loom context.
 ## SYNTAX
 
 ```powershell
-Deny-LoomNamespace [-Context] <Hashtable> -Namespace <String[]> [-PassThru]
+Deny-LoomNamespace [-Context] <Hashtable> [-Collection <String>] -Namespace <String[]> [-PassThru]
  [<CommonParameters>]
 ```
 
@@ -43,6 +43,22 @@ Required: True
 Position: 1
 Default value: None
 Accept pipeline input: True (ByValue)
+Accept wildcard characters: False
+```
+
+### -Collection
+The collection the namespaces are in.
+The default is "loom", the built-in one.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: Loom
+Accept pipeline input: False
 Accept wildcard characters: False
 ```
 

@@ -1,0 +1,2 @@
+A
+{{ template:include("partials/unclosed.txt") }}

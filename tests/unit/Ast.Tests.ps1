@@ -4,6 +4,11 @@ param()
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../src/Loom.psd1') -Force
 
+    # it's private, so run it in the module
+    function Invoke-LoomAst {
+        & (Get-Module -Name Loom) { Invoke-LoomAst @args } @args
+    }
+
     # build parsed pipeline stages by hand, in the shape Invoke-LoomAst evaluates
     function New-TestLiteral {
         param($Value)
@@ -62,9 +67,9 @@ Describe 'Invoke-LoomAst' {
     It 'uses the default namespace for a stage without one' {
         $ast = @(
             New-TestLiteral 'abc'
-            New-TestResolver -Name 'upper'
+            New-TestResolver -Name 'isnull'
         )
-        Invoke-LoomAst -Ast $ast -Context $context | Should-BeString -CaseSensitive 'ABC'
+        Invoke-LoomAst -Ast $ast -Context $context | Should-BeFalse
     }
 
     It 'evaluates arguments that are pipelines' {

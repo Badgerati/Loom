@@ -3,16 +3,13 @@ function Register-LoomActionIs {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'is'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'is')
     }
 
-    Register-LoomNamespace @params
     Register-LoomActionIsFilter -Parameters $params
 }
 
@@ -25,27 +22,33 @@ function Register-LoomActionIsFilter {
 
     $Parameters.Type = 'Filter'
 
-    Register-LoomAction @Parameters -Name 'string' -ScriptBlock {
+    $boolOutput = New-LoomOutputType -Type ([bool])
+
+    Add-LoomAction @Parameters -Name 'string' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [string]
     }
 
-    Register-LoomAction @Parameters -Name 'bool' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'bool' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [bool]
     }
 
-    Register-LoomAction @Parameters -Name 'int' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'int' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [int]
     }
 
-    Register-LoomAction @Parameters -Name 'double' -ScriptBlock {
-        return $Loom.Value -is [double]
+    Add-LoomAction @Parameters -Name 'long' -OutputType $boolOutput -ScriptBlock {
+        return $Loom.Value -is [long]
     }
 
-    Register-LoomAction @Parameters -Name 'array' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'decimal' -OutputType $boolOutput -ScriptBlock {
+        return Test-LoomDecimal -Value $Loom.Value
+    }
+
+    Add-LoomAction @Parameters -Name 'array' -OutputType $boolOutput -ScriptBlock {
         return Test-LoomArray -Value $Loom.Value
     }
 
-    Register-LoomAction @Parameters -Name 'dict' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'dict' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value -is [System.Collections.IDictionary]
     }
 }

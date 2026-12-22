@@ -41,7 +41,12 @@ function Split-LoomExpression {
 
         # keep an empty final part, such as after a trailing separator, instead of ignoring it
         [switch]
-        $KeepEmpty
+        $KeepEmpty,
+
+        # return each part as @{ Value; Offset }, where Offset is the index of the trimmed part's first character in
+        # the expression - so statements can find their line number
+        [switch]
+        $WithOffset
     )
 
     # do nothing if no expression
@@ -50,51 +55,65 @@ function Split-LoomExpression {
     }
 
     # split on the separator - such as "|" for pipelines, "," for arguments, or ";" for statements - but only at the
-    # top level: never inside a string, or inside brackets - "()" for arguments or "[]" for arrays
-    $parts = [System.Collections.Generic.List[string]]::new()
-    $current = [System.Text.StringBuilder]::new()
-
+    # top level: never inside a string, or inside brackets - "()" for arguments, "[]" for arrays, or "<>" for
+    # dictionaries
+    #
+    # jump straight to the next character that matters, as going through each one is slow
+    $parts = [System.Collections.Generic.List[object]]::new()
+    $special = [char[]]@("'", '"', '(', ')', '[', ']', '<', '>', $Separator)
+    $partStart = 0
     $depth = 0
-    $quote = $null
-    $isEscaped = $false
 
-    foreach ($char in $Expression.ToCharArray()) {
-        # are we starting or ending a string?
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
-            if ($null -eq $quote) {
-                $quote = $char
-            }
-            elseif ($char -eq $quote) {
-                $quote = $null
+    for ($i = $Expression.IndexOfAny($special); $i -ge 0; $i = $Expression.IndexOfAny($special, $i + 1)) {
+        $char = $Expression[$i]
+
+        # skip to the end of a string - or if it's never closed, everything left is inside it
+        if (($char -eq "'") -or ($char -eq '"')) {
+            $i = $Expression.IndexOf($char, $i + 1)
+            if ($i -lt 0) {
+                break
             }
         }
 
-        # outside of strings, track brackets and split on the separator at the top level
-        if (!$isEscaped -and ($null -eq $quote)) {
-            if (($char -eq '(') -or ($char -eq '[')) {
-                $depth++
-            }
-            elseif (($char -eq ')') -or ($char -eq ']')) {
-                $depth--
-            }
-            elseif (($char -eq $Separator) -and ($depth -eq 0)) {
-                $parts.Add($current.ToString().Trim())
-                $null = $current.Clear()
-                continue
-            }
+        # track brackets, and split on the separator at the top level
+        elseif (($char -eq '(') -or ($char -eq '[') -or ($char -eq '<')) {
+            $depth++
         }
-
-        $null = $current.Append($char)
-        $isEscaped = ($char -eq '\')
+        elseif (($char -eq ')') -or ($char -eq ']') -or ($char -eq '>')) {
+            $depth--
+        }
+        elseif ($depth -eq 0) {
+            $part = $Expression.Substring($partStart, $i - $partStart)
+            $parts.Add($(if ($WithOffset) { New-LoomExpressionPart -Value $part -Start $partStart } else { $part.Trim() }))
+            $partStart = $i + 1
+        }
     }
 
     # add the final part, unless it's empty - so a trailing separator is ignored
-    $last = $current.ToString()
+    $last = $Expression.Substring($partStart)
     if ($KeepEmpty -or ![string]::IsNullOrWhiteSpace($last)) {
-        $parts.Add($last.Trim())
+        $parts.Add($(if ($WithOffset) { New-LoomExpressionPart -Value $last -Start $partStart } else { $last.Trim() }))
     }
 
     return $parts.ToArray()
+}
+
+function New-LoomExpressionPart {
+    param(
+        [Parameter()]
+        [string]
+        $Value,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Start
+    )
+
+    # a part of a split expression, trimmed - with its offset in the expression
+    return @{
+        Value  = $Value.Trim()
+        Offset = $Start + ($Value.Length - $Value.TrimStart().Length)
+    }
 }
 
 function Test-LoomQuoted {
@@ -104,8 +123,8 @@ function Test-LoomQuoted {
         $Expression
     )
 
-    # is the whole expression one string - so "a" and 'a "b"' are, but "a" "b" isn't - with the same escaping as
-    # Split-LoomExpression, so \" doesn't end a string
+    # is the whole expression one string - so "a", 'a "b"' and "say ""hi""" are, but "a" "b" isn't. a doubled quote
+    # is a quote inside the string, and backslashes are just characters
     if ($Expression.Length -lt 2) {
         return $false
     }
@@ -115,19 +134,34 @@ function Test-LoomQuoted {
         return $false
     }
 
-    $isEscaped = $false
     for ($i = 1; $i -lt $Expression.Length; $i++) {
-        $char = $Expression[$i]
-
-        # the first unescaped closing quote has to be the last character
-        if (!$isEscaped -and ($char -eq $quote)) {
-            return ($i -eq $Expression.Length - 1)
+        if ($Expression[$i] -ne $quote) {
+            continue
         }
 
-        $isEscaped = ($char -eq '\')
+        # a doubled quote is part of the string, so skip both
+        if (($i + 1 -lt $Expression.Length - 1) -and ($Expression[$i + 1] -eq $quote)) {
+            $i++
+            continue
+        }
+
+        # otherwise it closes the string, and has to be the last character
+        return ($i -eq $Expression.Length - 1)
     }
 
     return $false
+}
+
+function ConvertFrom-LoomQuoted {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Expression
+    )
+
+    # the text of a quoted string, from Test-LoomQuoted - without its quotes, and with each doubled quote made single
+    $quote = [string]$Expression[0]
+    return $Expression.Substring(1, $Expression.Length - 2).Replace($quote + $quote, $quote)
 }
 
 function Test-LoomUnclosedQuote {
@@ -139,10 +173,9 @@ function Test-LoomUnclosedQuote {
 
     # does the expression end inside a string - such as the apostrophe in "don't"
     $quote = $null
-    $isEscaped = $false
 
     foreach ($char in $Expression.ToCharArray()) {
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -150,8 +183,6 @@ function Test-LoomUnclosedQuote {
                 $quote = $null
             }
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     return ($null -ne $quote)
@@ -179,12 +210,11 @@ function Test-LoomEnclosed {
 
     $depth = 0
     $quote = $null
-    $isEscaped = $false
 
     for ($i = 0; $i -lt $Expression.Length; $i++) {
         $char = $Expression[$i]
 
-        if (!$isEscaped -and (($char -eq "'") -or ($char -eq '"'))) {
+        if (($char -eq "'") -or ($char -eq '"')) {
             if ($null -eq $quote) {
                 $quote = $char
             }
@@ -205,9 +235,93 @@ function Test-LoomEnclosed {
                 }
             }
         }
-
-        $isEscaped = ($char -eq '\')
     }
 
     return ($depth -eq 0)
+}
+
+function Find-LoomDictionaryKeyEnd {
+    param(
+        [Parameter()]
+        [string]
+        $Entry
+    )
+
+    # the first ":" outside a string - the end of a dictionary entry's key, as a quoted key can hold a ":"
+    $quote = $null
+
+    for ($i = 0; $i -lt $Entry.Length; $i++) {
+        $char = $Entry[$i]
+
+        if (($char -eq "'") -or ($char -eq '"')) {
+            if ($null -eq $quote) {
+                $quote = $char
+            }
+            elseif ($char -eq $quote) {
+                $quote = $null
+            }
+        }
+        elseif (($char -eq ':') -and ($null -eq $quote)) {
+            return $i
+        }
+    }
+
+    return -1
+}
+
+function Invoke-LoomAst {
+    param(
+        [Parameter()]
+        [hashtable[]]
+        $Ast,
+
+        [Parameter()]
+        [hashtable]
+        $Context,
+
+        [Parameter()]
+        [object]
+        $Value = $null,
+
+        [Parameter()]
+        [hashtable]
+        $Metadata,
+
+        [switch]
+        $InPipeline
+    )
+
+    # if the AST is null, return null
+    if (($null -eq $Ast) -or ($Ast.Count -eq 0)) {
+        return $null
+    }
+
+    if ($null -eq $Metadata) {
+        $Metadata = @{}
+    }
+
+    # a variable that doesn't exist can be piped straight to default or coalesce, as null - so skip reading it
+    if (!$InPipeline -and ($Ast.Count -gt 1) -and (@('default', 'coalesce') -contains $Ast[1].Name) -and
+        (Test-LoomMissingVariable -Ast $Ast[0] -Context $Context) -and (Test-LoomFallbackAction -Resolver $Ast[1] -Context $Context)) {
+        $Ast = $Ast[1..($Ast.Count - 1)]
+        $InPipeline = $true
+    }
+
+    # loop through each resolver in the AST, invoking it with the current value and context - but once the template has
+    # left the loop's pass, such as with "break()", nothing more is run (src/Private/StatementDefinitions.ps1)
+    foreach ($resolver in $Ast) {
+        if ($null -ne $Context.LoopSignal) {
+            return $null
+        }
+
+        $Value = Invoke-LoomResolver -Resolver $resolver -Value $Value -Context $Context -Metadata $Metadata -InPipeline:$InPipeline
+        $InPipeline = $true
+    }
+
+    if ($null -ne $Context.LoopSignal) {
+        return $null
+    }
+
+    # return the value as a single object, so a collection isn't unrolled
+    return , $Value
 }

@@ -6,30 +6,34 @@ Creates a new Loom context.
 ## SYNTAX
 
 ```powershell
-New-LoomContext [[-Variables] <Hashtable>] [[-DefaultNamespace] <String>] [[-Depth] <Int32>]
- [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>] [[-TrimMode] <String>]
+New-LoomContext [[-Variables] <Hashtable>] [[-DefaultCollection] <String>] [[-DefaultNamespace] <String>]
+ [[-Depth] <Int32>] [[-RegexTimeout] <Int32>] [[-MaxStringLength] <Int32>] [[-MaxRangeSize] <Int32>]
+ [[-MaxIterations] <Int32>] [[-TrimMode] <String>] [[-MissingVariable] <String>] [[-IncludePath] <String[]>]
  [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Creates a new context for expanding templates, with all inbuilt namespaces and actions registered.
-The context
-holds the template's variables, registered actions, namespace aliases, and defaults.
-Custom namespaces and actions
-can be added with Register-LoomNamespace and Register-LoomAction, and the context passed to Invoke-Loom.
+Creates a new context for expanding templates, to pass to Invoke-Loom.
+The context holds the template's variables,
+access rules and defaults, along with any custom collections of namespaces and actions, which are added with
+Register-LoomCollection, Register-LoomNamespace and Register-LoomAction.
+The inbuilt actions are always available.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```powershell
 $context = New-LoomContext -Variables @{ name = 'John' }
-'{{ var:name | upper }}' | Invoke-Loom -Context $context
+'{{ var:name | string:upper }}' | Invoke-Loom -Context $context
 ```
 
 ## PARAMETERS
 
 ### -Variables
 A hashtable of variables to expose to templates through the "var" namespace.
+It's copied, so templates don't change the
+hashtable itself.
+Names can only have letters, digits and "_", and any other name throws an error.
 
 ```yaml
 Type: Hashtable
@@ -43,9 +47,12 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -DefaultNamespace
-The namespace to use for actions called without one.
-The default is "loom".
+### -DefaultCollection
+The collection to use for namespaces written without one.
+The default is "loom", the built-in one.
+With a custom
+collection, "string:upper" means its "string" namespace, and "upper" means its DefaultNamespace; unless it extends
+"loom", built-in actions then need their full name, such as "loom.string:upper".
 
 ```yaml
 Type: String
@@ -59,10 +66,26 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -DefaultNamespace
+The namespace to use for actions called without one.
+The default is "core".
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 3
+Default value: Core
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -Depth
 The maximum nesting depth of arguments in an expression.
-For example, "upper(var:name)" has a depth of 1, and
-"upper(lower(var:name))" has a depth of 2.
+For example, "string:upper(var:name)" has a depth of 1, and
+"string:upper(string:lower(var:name))" has a depth of 2.
 An expression nested deeper than this throws an error.
 The default is 10.
 
@@ -72,7 +95,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 3
+Position: 4
 Default value: 10
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -90,7 +113,7 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 4
+Position: 5
 Default value: 1000
 Accept pipeline input: False
 Accept wildcard characters: False
@@ -108,14 +131,14 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 5
+Position: 6
 Default value: 500000
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
 ### -MaxRangeSize
-The maximum number of items in a range built by "int:range" or "double:range".
+The maximum number of items in a range built by "int:range" or "decimal:range".
 A range with more items throws an
 error.
 The default is 5000.
@@ -126,8 +149,27 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 6
+Position: 7
 Default value: 5000
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaxIterations
+The maximum number of loop passes in one call, counted across every loop: the "@for", "@foreach", "@while" and
+"@do" statements, and the "foreach" and "where" actions, including in included templates.
+A template that runs more throws an error, so a
+loop that never ends, or nested loops, can't hang the caller.
+The default is 100000.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 8
+Default value: 100000
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
@@ -147,8 +189,47 @@ Parameter Sets: (All)
 Aliases:
 
 Required: False
-Position: 7
+Position: 9
 Default value: All
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MissingVariable
+What happens when the template reads a variable that doesn't exist, with "var:name" or "vars(\['name'\])".
+"Error"
+throws an error, and "Null" uses null.
+The default is "Error".
+With either, "default" and "coalesce" accept a missing
+variable, and "hasvar" checks for one.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 10
+Default value: Error
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -IncludePath
+Extra folders that "template:include" can include templates from, along with their sub-folders.
+Relative folders are
+from the current location.
+A template loaded with Invoke-Loom's Path can always include templates from its own folder
+and its sub-folders; a template supplied as a string can only include from these folders, using absolute paths.
+
+```yaml
+Type: String[]
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 11
+Default value: @()
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

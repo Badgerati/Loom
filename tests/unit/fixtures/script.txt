@@ -1,1 +1,1 @@
-"a"; "b" | upper
+"a"; "b" | string:upper

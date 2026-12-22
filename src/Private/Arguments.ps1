@@ -1,3 +1,85 @@
+# Type rules: the types a value can be, and whether it can be null.
+#
+# - New-LoomArgumentType, New-LoomValueType and New-LoomOutputType each take only the options that apply to them, and all
+#   build the same table with New-LoomTypeRule. Its Kind is what it's for, and ArgumentType, ValueType and OutputType only
+#   accept their own kind (Assert-LoomTypeRuleKind), so an option that doesn't apply can't be used by mistake.
+# - Values are checked with Resolve-LoomTypeRule, which returns the value to use. No rule at all means any type; for an
+#   argument it also means not null.
+# - Nothing is converted, except between number types: [int] accepts a [long] that fits, [long] an [int], and [decimal]
+#   either of them - and the action gets the type it asked for. A type that matches exactly comes first.
+# - [decimal], [double] and [single] are all "decimal" to a template. Values from PowerShell are usually doubles, so an
+#   action asking for a [decimal] gets them converted (ConvertTo-LoomDecimal), and a custom one can ask for a [double].
+# - Output has to match exactly, apart from those three counting as the same type.
+# - A count, length or position, such as string:repeat's, takes ([int]), ([decimal]), and drops the remainder with
+#   ConvertTo-LoomCount.
+
+function New-LoomTypeRule {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Only creates a hashtable')]
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Argument', 'Value', 'Output')]
+        [string]
+        $Kind,
+
+        [Parameter()]
+        [type[]]
+        $Type = @(),
+
+        [Parameter()]
+        [object]
+        $Default,
+
+        [switch]
+        $AllowNull,
+
+        [switch]
+        $Lazy
+    )
+
+    $rule = @{
+        IsLoomTypeRule = $true
+        Kind           = $Kind
+        Type           = $Type
+        AllowNull      = $AllowNull.IsPresent
+        Lazy           = $Lazy.IsPresent
+        HasDefault     = $PSBoundParameters.ContainsKey('Default')
+        Default        = $Default
+    }
+
+    # the default has to follow the same rules as a supplied value
+    if ($rule.HasDefault) {
+        $rule.Default = Resolve-LoomTypeRule -Rule $rule -Value $Default -Description 'The default value'
+    }
+
+    return $rule
+}
+
+function Assert-LoomTypeRuleKind {
+    param(
+        [Parameter()]
+        [hashtable]
+        $Rule,
+
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('Argument', 'Value', 'Output')]
+        [string]
+        $Kind,
+
+        # what the rule was passed as, for error messages - such as "ArgumentType entry 1"
+        [Parameter(Mandatory = $true)]
+        [string]
+        $Name
+    )
+
+    if (($null -eq $Rule) -or ($Rule.IsLoomTypeRule -ne $true)) {
+        throw "$($Name) was not created with New-Loom$($Kind)Type."
+    }
+
+    if ($Rule.Kind -ine $Kind) {
+        throw "$($Name) must be created with New-Loom$($Kind)Type, but got one from New-Loom$($Rule.Kind)Type."
+    }
+}
+
 function Get-LoomTypeDisplayName {
     param(
         [Parameter(Mandatory = $true)]
@@ -14,12 +96,21 @@ function Get-LoomTypeDisplayName {
         return 'int'
     }
 
-    if ($Type -eq [double]) {
-        return 'double'
+    if ($Type -eq [long]) {
+        return 'long'
+    }
+
+    if (($Type -eq [decimal]) -or ($Type -eq [double]) -or ($Type -eq [single])) {
+        return 'decimal'
     }
 
     if ($Type -eq [bool]) {
         return 'bool'
+    }
+
+    # anything with an order, such as numbers, strings and dates
+    if ($Type -eq [System.IComparable]) {
+        return 'comparable'
     }
 
     if ([System.Collections.IDictionary].IsAssignableFrom($Type)) {
@@ -33,7 +124,7 @@ function Get-LoomTypeDisplayName {
     return $Type.FullName
 }
 
-function Test-LoomArgumentTypeMatch {
+function Test-LoomTypeMatch {
     param(
         [Parameter()]
         [object]
@@ -76,11 +167,11 @@ function Get-LoomArgumentTypeAt {
     return $ArgumentType[$Index]
 }
 
-function Assert-LoomArgumentValue {
+function Resolve-LoomTypeRule {
     param(
         [Parameter()]
         [hashtable]
-        $ArgumentType,
+        $Rule,
 
         [Parameter()]
         [object]
@@ -93,33 +184,78 @@ function Assert-LoomArgumentValue {
     )
 
     # an argument without an entry can be any type, but not null
-    $allowNull = (($null -ne $ArgumentType) -and $ArgumentType.AllowNull)
+    $allowNull = (($null -ne $Rule) -and $Rule.AllowNull)
     $types = @()
-    if ($null -ne $ArgumentType) {
-        $types = @($ArgumentType.Type)
+    if ($null -ne $Rule) {
+        $types = @($Rule.Type)
     }
 
     if ($null -eq $Value) {
         if ($allowNull) {
-            return
+            return $null
         }
 
-        throw "$($Description) can't be null."
+        throw "$($Description) can't be null.$(Get-LoomOutputHint -Rule $Rule)"
     }
 
     # no types means any type
     if ($types.Length -eq 0) {
-        return
+        return , $Value
     }
 
     foreach ($type in $types) {
-        if (Test-LoomArgumentTypeMatch -Value $Value -Type $type) {
-            return
+        if (Test-LoomTypeMatch -Value $Value -Type $type) {
+            return , $Value
+        }
+    }
+
+    # numbers can be used as another number type, as long as they fit - except as output, where a script block can still
+    # give a double for a decimal, as they're the same type to a template
+    $hint = Get-LoomOutputHint -Rule $Rule
+    $isWhole = (($Value -is [int]) -or ($Value -is [long]))
+    $isDecimal = Test-LoomDecimal -Value $Value
+
+    if ($Rule.Kind -ieq 'Output') {
+        if ($isDecimal -and (($types -contains [decimal]) -or ($types -contains [double]) -or ($types -contains [single]))) {
+            return $Value
+        }
+    }
+    elseif ($isWhole -or $isDecimal) {
+        foreach ($type in $types) {
+            if ($type -eq [decimal]) {
+                $number = ConvertTo-LoomDecimal -Value $Value
+                if ($null -eq $number) {
+                    throw "$($Description) doesn't fit in a [decimal]: $($Value)."
+                }
+
+                return $number
+            }
+
+            # only a custom action asks for these, and gets the nearest one
+            if (($type -eq [double]) -or ($type -eq [single])) {
+                return ($Value -as $type)
+            }
+
+            if (!$isWhole) {
+                continue
+            }
+
+            if ($type -eq [long]) {
+                return [long]$Value
+            }
+
+            if ($type -eq [int]) {
+                if (($Value -ge [int]::MinValue) -and ($Value -le [int]::MaxValue)) {
+                    return [int]$Value
+                }
+
+                $hint = " $($Value) doesn't fit in an [int]."
+            }
         }
     }
 
     $expected = ($types | ForEach-Object { "[$(Get-LoomTypeDisplayName -Type $_)]" }) -join ' or '
-    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)]."
+    throw "$($Description) must be $($expected), but got [$(Get-LoomTypeName -Value $Value)].$($hint)"
 }
 
 function Assert-LoomArgumentCount {
@@ -172,13 +308,23 @@ function Assert-LoomArgumentCount {
     throw "The '$($Action)' action requires $($expected), but got $($Count)."
 }
 
-function Test-LoomArgumentTypeEntry {
+function Get-LoomOutputHint {
     param(
         [Parameter()]
         [hashtable]
-        $ArgumentType
+        $Rule
     )
 
-    # is this an entry built by New-LoomArgumentType
-    return (($null -ne $ArgumentType) -and ($ArgumentType.IsLoomArgumentType -eq $true))
+    # an action that should output an array, but doesn't, has most likely had it unrolled by PowerShell
+    if (($null -eq $Rule) -or ($Rule.Kind -ine 'Output')) {
+        return ''
+    }
+
+    foreach ($type in $Rule.Type) {
+        if ((Get-LoomTypeDisplayName -Type $type) -ieq 'array') {
+            return ' To return an array, use "return , $array", so that it isn''t unrolled.'
+        }
+    }
+
+    return ''
 }

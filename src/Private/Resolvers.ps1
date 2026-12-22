@@ -18,19 +18,37 @@ function ConvertTo-LoomResolver {
         return $null
     }
 
+    # check the first character before testing for a string, array or dictionary, as most expressions aren't any of them
+    $first = $SubExpression[0]
+
     # quoted literal - ie: "foo" or 'bar' - but only when the whole subexpression is one string, so not "a" "b"
-    if (Test-LoomQuoted -Expression $SubExpression) {
-        return New-LoomResolverLiteral -Value $SubExpression.Substring(1, $SubExpression.Length - 2)
+    if ((($first -eq '"') -or ($first -eq "'")) -and (Test-LoomQuoted -Expression $SubExpression)) {
+        return New-LoomResolverLiteral -Value (ConvertFrom-LoomQuoted -Expression $SubExpression)
     }
 
-    # integer literal - ie: 123
+    # integer literal - ie: 123 - or a long if it's too big for an int
     if ($SubExpression -match '^\-?\d+$') {
-        return New-LoomResolverLiteral -Value ([int]$SubExpression)
+        $number = 0
+        if ([int]::TryParse($SubExpression, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        $number = [long]0
+        if ([long]::TryParse($SubExpression, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        throw "The whole number '$($SubExpression)' is too big. Write it as a decimal, such as '$($SubExpression).0'."
     }
 
-    # double literal - ie: 3.14
+    # decimal literal - ie: 3.14
     if ($SubExpression -match '^\-?\d+\.\d+$') {
-        return New-LoomResolverLiteral -Value ([double]$SubExpression)
+        $number = [decimal]0
+        if ([decimal]::TryParse($SubExpression, [System.Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$number)) {
+            return New-LoomResolverLiteral -Value $number
+        }
+
+        throw "The number '$($SubExpression)' is too big for a [decimal]."
     }
 
     # boolean literal - ie: true or false
@@ -48,15 +66,23 @@ function ConvertTo-LoomResolver {
     }
 
     # array literal - ie: [1, 2, var:count] - each item is an expression of its own, like an argument
-    if (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']') {
+    if (($first -eq '[') -and (Test-LoomEnclosed -Expression $SubExpression -Open '[' -Close ']')) {
         return @{
             Type  = 'Array'
             Items = @(Split-LoomResolverArgument -Arguments $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1) -Array)
         }
     }
 
+    # dictionary literal - ie: <name: "John", age: var:age> - each value is an expression of its own, like an argument
+    if (($first -eq '<') -and (Test-LoomEnclosed -Expression $SubExpression -Open '<' -Close '>')) {
+        return @{
+            Type  = 'Dictionary'
+            Items = @(Split-LoomResolverDictionary -Entries $SubExpression.Substring(1, $SubExpression.Length - 2) -MaxDepth $MaxDepth -Level ($Level + 1))
+        }
+    }
+
     # check if an expression to be resolved
-    if ($SubExpression -imatch '(?s)^((?<ns>\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
+    if ($SubExpression -imatch '(?s)^((?<ns>(?:\w+\.)?\w+):)?(?<name>\w+)(?:\((?<args>.*)\))?$') {
         $obj = @{
             Type      = 'Resolver'
             Namespace = $Matches['ns']
@@ -68,6 +94,11 @@ function ConvertTo-LoomResolver {
     }
 
     # anything else is an error - strings have to be quoted, so a typo is never output as text
+    # backslashes don't escape quotes - a quote is doubled instead
+    if ($SubExpression -match '\\[''"]') {
+        throw "Unrecognised expression: '$($SubExpression)'. Backslashes don't escape quotes in strings; double the quote instead, such as `"say `"`"hi`"`"`" or 'it''s'."
+    }
+
     if (Test-LoomUnclosedQuote -Expression $SubExpression) {
         throw "The expression has an unclosed string: '$($SubExpression)'"
     }
@@ -147,6 +178,88 @@ function Split-LoomResolverArgument {
     return $_args
 }
 
+function Split-LoomResolverDictionary {
+    param(
+        [Parameter()]
+        [string]
+        $Entries,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $MaxDepth,
+
+        [Parameter(Mandatory = $true)]
+        [int]
+        $Level
+    )
+
+    # fail before parsing any deeper than the maximum nesting depth
+    if ($Level -gt $MaxDepth) {
+        throw "The expression exceeds the maximum nesting depth of $($MaxDepth)."
+    }
+
+    # do nothing if no entries - "<>" is an empty dictionary
+    if ([string]::IsNullOrWhiteSpace($Entries)) {
+        return @()
+    }
+
+    # split on "," at the top level, then split each entry into its key and value - the value is its own pipeline
+    $items = @()
+    $keys = @{}
+
+    foreach ($entry in @(Split-LoomExpression -Expression $Entries -Separator ',')) {
+        $index = $items.Length + 1
+
+        # an empty entry, such as the gap in "a: 1,, b: 2", is an error
+        if ([string]::IsNullOrWhiteSpace($entry)) {
+            throw "Dictionary item $($index) is empty. Remove the extra comma."
+        }
+
+        $keyEnd = Find-LoomDictionaryKeyEnd -Entry $entry
+        $keyText = ''
+        if ($keyEnd -ge 0) {
+            $keyText = $entry.Substring(0, $keyEnd).Trim()
+        }
+
+        if ([string]::IsNullOrEmpty($keyText)) {
+            throw "Dictionary item $($index) has no key: '$($entry)'. Use key: value."
+        }
+
+        # keys are strings: bare keys are letters, digits and "_", like variable names, and anything else goes in quotes
+        if (Test-LoomQuoted -Expression $keyText) {
+            $key = ConvertFrom-LoomQuoted -Expression $keyText
+            if ($key.Length -eq 0) {
+                throw "Dictionary item $($index) has an empty key."
+            }
+        }
+        elseif (Test-LoomName -Name $keyText) {
+            $key = $keyText
+        }
+        else {
+            throw "Dictionary item $($index) has an invalid key: '$($keyText)'. Keys without quotes can only have letters, digits and '_'; put any other key in quotes."
+        }
+
+        # keys are case-insensitive, like PowerShell's hashtables, so "a" and "A" are the same key
+        if ($keys.ContainsKey($key)) {
+            throw "Dictionary item $($index) has a duplicate key: '$($key)'."
+        }
+
+        $keys[$key] = $true
+
+        $valueText = $entry.Substring($keyEnd + 1).Trim()
+        if ([string]::IsNullOrEmpty($valueText)) {
+            throw "Dictionary item $($index) ('$($key)') has no value. Use null for no value."
+        }
+
+        $items += @{
+            Key = $key
+            Ast = ConvertTo-LoomAst -Expression $valueText -MaxDepth $MaxDepth -Level $Level
+        }
+    }
+
+    return $items
+}
+
 function Invoke-LoomResolver {
     param(
         [Parameter(Mandatory = $true)]
@@ -179,19 +292,79 @@ function Invoke-LoomResolver {
         return , $Resolver.Value
     }
 
-    # if it's an array literal, evaluate each item, and check they're all the same type
+    # if it's an array literal, evaluate and check each item - they can't be null, and must all be the same type. a mix of
+    # number types becomes the widest of them, so [1, 2.5] is an array of decimals
     if ($Resolver.Type -ieq 'Array') {
         if ($null -ne $Value) {
             throw 'Cannot provide a value to an array literal.'
         }
 
         $items = [System.Collections.Generic.List[object]]::new()
+        $arrayType = $null
+        $isMixed = $false
+
         foreach ($item in $Resolver.Items) {
-            $items.Add((Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata))
+            $itemValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
+
+            # the item left the loop's pass, such as with "break()", so there's no array
+            if ($null -ne $Context.LoopSignal) {
+                return $null
+            }
+
+            # throw for the first item that's wrong, so the rest are never evaluated
+            if ($null -eq $itemValue) {
+                throw "Array item $($items.Count + 1) is null, but array items can't be null."
+            }
+
+            # a double, such as from a variable, is a decimal like any other
+            if (($itemValue -is [double]) -or ($itemValue -is [single])) {
+                $number = ConvertTo-LoomDecimal -Value $itemValue
+                if ($null -eq $number) {
+                    throw "Array item $($items.Count + 1) doesn't fit in a [decimal]: $($itemValue)."
+                }
+
+                $itemValue = $number
+            }
+
+            $items.Add($itemValue)
+            $itemType = Get-LoomTypeName -Value $itemValue
+
+            if ($null -eq $arrayType) {
+                $arrayType = $itemType
+            }
+            elseif ($itemType -ne $arrayType) {
+                $isMixed = $true
+                $arrayType = Get-LoomWiderNumberType -Left $arrayType -Right $itemType
+                if ($null -eq $arrayType) {
+                    throw "Array items must all be the same type: item $($items.Count) is [$($itemType)], but item 1 is [$(Get-LoomTypeName -Value $items[0])]."
+                }
+            }
         }
 
-        Assert-LoomArrayType -Items $items
-        return , $items.ToArray()
+        if (!$isMixed) {
+            return , $items.ToArray()
+        }
+
+        # a cast converts every item at once
+        if ($arrayType -eq 'long') {
+            return , [object[]][long[]]$items
+        }
+
+        return , [object[]][decimal[]]$items
+    }
+
+    # if it's a dictionary literal, evaluate each value in order - values can be null, unlike array items
+    if ($Resolver.Type -ieq 'Dictionary') {
+        if ($null -ne $Value) {
+            throw 'Cannot provide a value to a dictionary literal.'
+        }
+
+        $dictionary = [ordered]@{}
+        foreach ($item in $Resolver.Items) {
+            $dictionary[$item.Key] = (Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata)
+        }
+
+        return , $dictionary
     }
 
     # invoke resolver action
@@ -222,13 +395,6 @@ function Invoke-LoomResolverAction {
         [hashtable[]]
         $Arguments,
 
-        # arguments that are already evaluated, used instead of Arguments - when a generic action passes its work on
-        [Parameter()]
-        [AllowEmptyCollection()]
-        [AllowNull()]
-        [object[]]
-        $ArgumentValues,
-
         [Parameter()]
         [object]
         $Value,
@@ -242,55 +408,34 @@ function Invoke-LoomResolverAction {
         $Metadata,
 
         [switch]
-        $InPipeline,
-
-        # set when a generic action passes its work to another namespace, so only what templates write is checked
-        [switch]
-        $Internal
+        $InPipeline
     )
 
-    # default namespace
-    if ([string]::IsNullOrEmpty($Namespace)) {
-        $Namespace = $Context.Defaults.Namespace
-    }
+    # find the action, and use the name of the namespace that holds it, rather than any alias or a namespace that
+    # extends it, so access rules can't be bypassed by using one
+    $found = Find-LoomAction -Context $Context -Namespace $Namespace -Name $Name
+    $Namespace = $found.Namespace.FullName
+    $action = $found.Action
 
-    # resolve any alias, so access rules can't be bypassed by using one
-    $Namespace = Resolve-LoomNamespace -Context $Context -Namespace $Namespace
-
-    # check access before the action is found or run, so a blocked action never evaluates its arguments
-    if (!$Internal) {
+    # check access before the action is run, so a blocked action never evaluates its arguments - this runs for every action,
+    # so skip the calls when there are no rules at all
+    $access = $Context.Access
+    if (($null -ne $access) -and (($access.Collections.Deny.Count -gt 0) -or ($access.Collections.Approve.Count -gt 0) -or
+            ($access.Namespaces.Deny.Count -gt 0) -or ($access.Namespaces.Approve.Count -gt 0) -or ($access.Actions.Count -gt 0))) {
         Assert-LoomAccess -Context $Context -Namespace $Namespace -Name $Name
-    }
-
-    # full actions (namespace:name)
-    $action = $null
-    if ($Context.Actions[$Namespace].ContainsKey($Name)) {
-        $action = $Context.Actions[$Namespace][$Name]
-    }
-
-    # partial actions (namespace:*)
-    elseif ($Context.Actions[$Namespace].ContainsKey('*')) {
-        $action = $Context.Actions[$Namespace]['*']
     }
 
     # error if no action found
     if ($null -eq $action) {
-        throw "Unknown action: '$($Namespace):$($Name)'"
+        throw (Get-LoomUnknownActionMessage -Context $Context -Namespace $found.Namespace -Name $Name)
     }
 
     $actionName = "$($Namespace):$($Name)"
 
     # each supplied argument, either still to evaluate (Ast) or already evaluated (Value)
     $supplied = [System.Collections.Generic.List[hashtable]]::new()
-    if ($PSBoundParameters.ContainsKey('ArgumentValues')) {
-        foreach ($argumentValue in $ArgumentValues) {
-            $supplied.Add(@{ Evaluated = $true; Value = $argumentValue })
-        }
-    }
-    else {
-        foreach ($argument in $Arguments) {
-            $supplied.Add(@{ Evaluated = $false; Ast = $argument.Ast })
-        }
+    foreach ($argument in $Arguments) {
+        $supplied.Add(@{ Evaluated = $false; Ast = $argument.Ast })
     }
 
     # property action verification
@@ -327,8 +472,17 @@ function Invoke-LoomResolverAction {
             if ($first.Evaluated) {
                 $Value = $first.Value
             }
+            # default and coalesce accept a variable that doesn't exist, as null
+            elseif (($Namespace -ieq 'core') -and (@('default', 'coalesce') -contains $Name) -and (Test-LoomMissingVariable -Ast $first.Ast -Context $Context)) {
+                $Value = $null
+            }
             else {
                 $Value = Invoke-LoomAst -Ast $first.Ast -Context $Context -Metadata $Metadata
+
+                # the value left the loop's pass, such as with "break()", so the action isn't run
+                if ($null -ne $Context.LoopSignal) {
+                    return $null
+                }
             }
         }
 
@@ -338,7 +492,7 @@ function Invoke-LoomResolverAction {
                 $Value = $action.ValueType.Default
             }
 
-            Assert-LoomArgumentValue -ArgumentType $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
+            $Value = Resolve-LoomTypeRule -Rule $action.ValueType -Value $Value -Description "The '$($actionName)' action value"
         }
     }
 
@@ -377,10 +531,13 @@ function Invoke-LoomResolverAction {
         $argumentValue = $item.Value
         if (!$item.Evaluated) {
             $argumentValue = Invoke-LoomAst -Ast $item.Ast -Context $Context -Metadata $Metadata
+
+            if ($null -ne $Context.LoopSignal) {
+                return $null
+            }
         }
 
-        Assert-LoomArgumentValue -ArgumentType $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"
-        $values.Add($argumentValue)
+        $values.Add((Resolve-LoomTypeRule -Rule $argumentType -Value $argumentValue -Description "The '$($actionName)' action argument $($i + 1)"))
     }
 
     # add the defaults of any arguments that weren't supplied
@@ -409,6 +566,8 @@ function Invoke-LoomResolverAction {
         Namespace     = $Namespace
         Action        = $actionName
         Metadata      = $Metadata
+        Break         = $false
+        Continue      = $false
     }
 
     # functions have no value - it's their first argument
@@ -417,7 +576,7 @@ function Invoke-LoomResolverAction {
     }
 
     # wildcard actions get the requested name
-    if (!$Context.Actions[$Namespace].ContainsKey($Name)) {
+    if ($found.Wildcard) {
         $Loom.Name = $Name
     }
 
@@ -430,15 +589,31 @@ function Invoke-LoomResolverAction {
         $result = $action.ScriptBlock.InvokeWithContext($null, $variables)
     }
     catch [System.Management.Automation.MethodInvocationException] {
+        # a lazy argument left the loop's pass, which ends the action without a result
+        if (Test-LoomLoopStop -Exception $_.Exception.InnerException) {
+            return $null
+        }
+
         # rethrow the action's own error, rather than the "Exception calling InvokeWithContext" wrapper
+        # - this keeps its error record, so the LoomTemplateThrow ID of core:throw/assert survives lazy arguments, loops
+        # and includes
         throw $_.Exception.InnerException
     }
 
     # return the result as a single object, so a collection isn't unrolled - actions that return a collection
     # must do so with "return ,$collection", otherwise a single-item collection arrives here as its item
-    switch ($result.Count) {
-        0 { return $null }
-        1 { return , $result[0] }
-        default { return , @($result) }
+    $output = $null
+    if ($result.Count -eq 1) {
+        $output = $result[0]
     }
+    elseif ($result.Count -gt 1) {
+        $output = @($result)
+    }
+
+    # check the output against its rules, unless the action left a loop's pass, such as "break", as then it has none
+    if (($null -ne $action.OutputType) -and ($null -eq $Context.LoopSignal)) {
+        $null = Resolve-LoomTypeRule -Rule $action.OutputType -Value $output -Description "The '$($actionName)' action output"
+    }
+
+    return , $output
 }

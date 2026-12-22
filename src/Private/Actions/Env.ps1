@@ -2,16 +2,13 @@ function Register-LoomActionEnv {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'env'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'env')
     }
 
-    Register-LoomNamespace @params
     Register-LoomActionEnvProperty -Parameters $params
 }
 
@@ -24,7 +21,7 @@ function Register-LoomActionEnvProperty {
 
     $Parameters.Type = 'Property'
 
-    Register-LoomAction @Parameters -ScriptBlock {
+    Add-LoomAction @Parameters -OutputType (New-LoomOutputType -Type ([string]) -AllowNull) -ScriptBlock {
         $result = [System.Environment]::GetEnvironmentVariable($Loom.Name)
         if ([string]::IsNullOrEmpty($result)) {
             return $null

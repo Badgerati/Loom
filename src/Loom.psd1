@@ -11,7 +11,7 @@
     RootModule        = 'Loom.psm1'
 
     # Version number of this module.
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.2.0'
 
     # ID used to uniquely identify this module
     GUID              = '8146ecab-88c2-420d-bcc0-6f1be13e3c69'
@@ -23,7 +23,7 @@
     Copyright         = 'Copyright (c) 2026 Matthew Kelly (Badgerati), licensed under the MIT License.'
 
     # Description of the functionality provided by this module
-    Description       = 'A cross-platform templating engine for PowerShell'
+    Description       = 'A cross-platform, type-strict, sandboxed template language for PowerShell'
 
     # Minimum version of the Windows PowerShell engine required by this module
     PowerShellVersion = '5.1'
@@ -32,12 +32,31 @@
     FunctionsToExport = @(
         'Invoke-Loom',
         'New-LoomContext',
-        'Register-LoomAction',
+        'Register-LoomCollection',
+        'Get-LoomCollection',
+        'Unregister-LoomCollection',
         'Register-LoomNamespace',
+        'Get-LoomNamespace',
+        'Unregister-LoomNamespace',
+        'Register-LoomAction',
+        'Unregister-LoomAction',
+        'Register-LoomStatement',
+        'Unregister-LoomStatement',
+        'New-LoomStatementBranch',
+        'New-LoomStatementEnd',
+        'Invoke-LoomBody',
+        'Exit-LoomLoop',
+        'Step-LoomLoop',
         'New-LoomArgumentType',
+        'New-LoomValueType',
+        'New-LoomOutputType',
         'Invoke-LoomArgument',
-        'Invoke-LoomAst',
+        'Get-LoomVariable',
+        'Set-LoomVariable',
+        'Test-LoomVariable',
         'ConvertTo-LoomString',
+        'Approve-LoomCollection',
+        'Deny-LoomCollection',
         'Approve-LoomNamespace',
         'Deny-LoomNamespace',
         'Approve-LoomAction',
@@ -65,7 +84,7 @@
             ProjectUri   = 'https://github.com/Badgerati/Loom'
 
             # Release notes for this particular version of the module
-            ReleaseNotes = 'https://github.com/Badgerati/Loom/releases/tag/v0.1.0'
+            ReleaseNotes = 'https://github.com/Badgerati/Loom/releases/tag/v0.2.0'
         }
     }
 }

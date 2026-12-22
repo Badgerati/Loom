@@ -1,6 +1,6 @@
 site_name: Loom
 site_author: Badgerati
-site_description: A cross-platform templating engine for PowerShell
+site_description: A cross-platform, type-strict, sandboxed template language for PowerShell
 repo_url: https://github.com/Badgerati/Loom
 site_url: https://badgerati.github.io/Loom
 edit_uri: edit/master/docs
@@ -81,29 +81,53 @@ nav:
       - Variables: Tutorials/Variables.md
       - Logic: Tutorials/Logic.md
       - Loops: Tutorials/Loops.md
+      - Statements: Tutorials/Statements.md
       - Template Files: Tutorials/Template-Files.md
+      - Includes: Tutorials/Includes.md
       - Scripts: Tutorials/Scripts.md
       - Custom Actions: Tutorials/Custom-Actions.md
+      - Custom Statements: Tutorials/Custom-Statements.md
       - Security: Tutorials/Security.md
       - Namespaces:
           - string: Tutorials/Namespaces/String.md
           - int: Tutorials/Namespaces/Int.md
-          - double: Tutorials/Namespaces/Double.md
+          - long: Tutorials/Namespaces/Long.md
+          - decimal: Tutorials/Namespaces/Decimal.md
           - bool: Tutorials/Namespaces/Bool.md
           - array: Tutorials/Namespaces/Array.md
           - dict: Tutorials/Namespaces/Dict.md
           - as: Tutorials/Namespaces/As.md
           - is: Tutorials/Namespaces/Is.md
+          - template: Tutorials/Namespaces/Template.md
   - Functions:
       - Approve-LoomAction: Functions/Approve-LoomAction.md
+      - Approve-LoomCollection: Functions/Approve-LoomCollection.md
       - Approve-LoomNamespace: Functions/Approve-LoomNamespace.md
       - ConvertTo-LoomString: Functions/ConvertTo-LoomString.md
       - Deny-LoomAction: Functions/Deny-LoomAction.md
+      - Deny-LoomCollection: Functions/Deny-LoomCollection.md
       - Deny-LoomNamespace: Functions/Deny-LoomNamespace.md
+      - Exit-LoomLoop: Functions/Exit-LoomLoop.md
+      - Get-LoomCollection: Functions/Get-LoomCollection.md
+      - Get-LoomNamespace: Functions/Get-LoomNamespace.md
+      - Get-LoomVariable: Functions/Get-LoomVariable.md
       - Invoke-Loom: Functions/Invoke-Loom.md
       - Invoke-LoomArgument: Functions/Invoke-LoomArgument.md
-      - Invoke-LoomAst: Functions/Invoke-LoomAst.md
+      - Invoke-LoomBody: Functions/Invoke-LoomBody.md
       - New-LoomArgumentType: Functions/New-LoomArgumentType.md
       - New-LoomContext: Functions/New-LoomContext.md
+      - New-LoomOutputType: Functions/New-LoomOutputType.md
+      - New-LoomStatementBranch: Functions/New-LoomStatementBranch.md
+      - New-LoomStatementEnd: Functions/New-LoomStatementEnd.md
+      - New-LoomValueType: Functions/New-LoomValueType.md
       - Register-LoomAction: Functions/Register-LoomAction.md
+      - Register-LoomCollection: Functions/Register-LoomCollection.md
       - Register-LoomNamespace: Functions/Register-LoomNamespace.md
+      - Register-LoomStatement: Functions/Register-LoomStatement.md
+      - Set-LoomVariable: Functions/Set-LoomVariable.md
+      - Step-LoomLoop: Functions/Step-LoomLoop.md
+      - Test-LoomVariable: Functions/Test-LoomVariable.md
+      - Unregister-LoomAction: Functions/Unregister-LoomAction.md
+      - Unregister-LoomCollection: Functions/Unregister-LoomCollection.md
+      - Unregister-LoomNamespace: Functions/Unregister-LoomNamespace.md
+      - Unregister-LoomStatement: Functions/Unregister-LoomStatement.md

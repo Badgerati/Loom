@@ -29,11 +29,11 @@ A context setting is a value in `$context.Defaults`, with a parameter of the sam
 - A `Context '<Name>'` block in the `Invoke-Loom` tests: the default behaviour, a supplied value changing it, and invalid values rejected (`Should-Throw -FullyQualifiedErrorId 'ParameterArgumentValidationError*'`).
 - In `Context 'Context'`: the context's value is used; the `Invoke-Loom` parameter overrides it **without changing the context** (assert `$context.Defaults.<Name>` afterwards); a context with the key removed uses the default.
 - In the `New-LoomContext` tests: the default value, a supplied value, and validation.
-- Run `Invoke-Build Test` under both `pwsh` and `powershell.exe`, and PSScriptAnalyzer.
+- Verify with `Invoke-Build Check` under `pwsh` (tests and examples in PowerShell 7, the analyzer, line endings and docs).
 
 ## Docs
 
-- Run `Invoke-Build Docs` under `pwsh` to regenerate `docs/Functions/Invoke-Loom.md` and `New-LoomContext.md` from the help. Don't edit them by hand.
+- `Invoke-Build Check` (or `Invoke-Build DocsHelp`) regenerates `docs/Functions/Invoke-Loom.md` and `New-LoomContext.md` from the help. Don't edit them by hand.
 - Document the setting on the tutorial for the feature it controls, with a run-checked example using `-<Name>`, linking `Invoke-Loom` and `New-LoomContext` to their function pages.
 - If it's a safety limit, add a row to the limits table in `docs/Tutorials/Security.md`.
 - Add it to the **Context settings** bullet in `CLAUDE.md`, plus a bullet for any rule the code relies on.

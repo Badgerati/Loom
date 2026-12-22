@@ -1,5 +1,5 @@
-var:items | length | var("count");
-var:items | where(each:value | dict:get("qty") | gt(1)) | length | var("multi");
+var:items | array:length | var("count");
+var:items | where(each:value | dict:get("qty") | gt(1)) | array:length | var("multi");
 
 "Order #";
 var:order;
@@ -11,7 +11,7 @@ var:multi | gt(0) | ternary(" (some with more than one)", "");
 string:newline;
 
 "Names: ";
-var:items | foreach(each:value | dict:get("name")) | join(", ");
+var:items | foreach(each:value | dict:get("name")) | array:join(", ");
 string:newline;
 
 "Shipping: ";

@@ -9,26 +9,31 @@
 [![Ko-fi](https://img.shields.io/static/v1?logo=kofi&label=Ko-fi&logoColor=white&message=Buy+me+a+coffee&color=ff5f5f)](https://ko-fi.com/badgerati)
 [![PayPal](https://img.shields.io/static/v1?logo=paypal&label=PayPal&logoColor=white&message=Donate&color=00457C)](https://paypal.me/badgerati)
 
-Loom is a templating engine for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
+Loom is a type-strict, sandboxed template language for PowerShell. Put expressions between `{{` and `}}`, and Loom fills them in:
 
 ```powershell
-'Hello, {{ var:name | upper }}!' | Invoke-Loom -Variables @{ name = 'John' }
+'Hello, {{ var:name | string:upper }}!' | Invoke-Loom -Variables @{ name = 'John' }
 # Hello, JOHN!
 ```
 
-It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS.
+Values are never converted behind your back, and templates can only run Loom's actions, never PowerShell code. It runs on Windows PowerShell 5.1 and PowerShell 7+, on Windows, Linux and macOS.
+
+!!! warning
+    Loom is in early development (0.x), so expect some breaking changes between releases until 1.0. They're listed in each release's notes.
 
 ## Features
 
 - 🧩 **Variables:** insert values you pass in, or environment variables.
-- 🔗 **Pipelines:** chain actions together, like `var:name | trim | lower`.
+- 🔗 **Pipelines:** chain actions together, like `var:name | string:trim | string:lower`.
 - 🧰 **Built-in actions:** for strings, numbers, arrays and dictionaries.
 - 🔀 **Logic:** comparisons, `and`/`or`/`not`, `ternary` and defaults.
-- 🔁 **Loops:** transform and filter lists with `foreach` and `where`.
+- 🔁 **Loops:** transform and filter lists with `foreach`, `for` and `where`.
+- 🚦 **Statements:** repeat or choose whole sections with [`@for`, `@while`, `@if` and more](Tutorials/Statements.md).
+- 🧱 **Includes:** share headers, footers and other parts between [template files](Tutorials/Includes.md).
 - 📜 **Scripts:** separate expressions with `;`, or write whole [.loom files](Tutorials/Scripts.md) of them.
 - ✂️ **Whitespace control:** trim around expressions with `{{-` and `-}}`, like [Jinja](Tutorials/Template-Syntax.md#whitespace-control).
 - 🛡️ **Type-strict:** values aren't converted behind your back.
-- 🔌 **Extensible:** add your own namespaces and actions.
+- 🔌 **Extensible:** add your own [actions](Tutorials/Custom-Actions.md) and [statements](Tutorials/Custom-Statements.md).
 
 ## Examples
 
@@ -37,7 +42,7 @@ Fill in a config file, with defaults for anything missing:
 ```powershell
 $template = @'
 {
-    "name": "{{ var:name | lower }}",
+    "name": "{{ var:name | string:lower }}",
     "environment": "{{ env:APP_ENV | default("dev") }}",
     "replicas": {{ var:replicas | default(1) }}
 }
@@ -57,7 +62,7 @@ $template | Invoke-Loom -Variables @{ name = 'Orders-API'; replicas = 3 }
 Filter and transform a list:
 
 ```powershell
-'{{ var:tags | where(each:value | ne("internal")) | upper | join(", ") }}' |
+'{{ var:tags | where(each:value | ne("internal")) | array:upper | array:join(", ") }}' |
     Invoke-Loom -Variables @{ tags = @('web', 'internal', 'api') }
 # WEB, API
 ```

@@ -2,16 +2,13 @@ function Register-LoomActionString {
     param(
         [Parameter(Mandatory = $true)]
         [hashtable]
-        $Context
+        $Collection
     )
 
     $params = @{
-        Namespace  = 'string'
-        Context    = $Context
-        NoPassThru = $true
+        Namespace = (Add-LoomNamespace -Collection $Collection -Name 'string' -Alias 'str')
     }
 
-    Register-LoomNamespace @params -Alias 'str'
     Register-LoomActionStringFunction -Parameters $params
     Register-LoomActionStringFilter -Parameters $params
 }
@@ -25,8 +22,10 @@ function Register-LoomActionStringFunction {
 
     $Parameters.Type = 'Function'
 
-    Register-LoomAction @Parameters -Name 'random' -MaxArguments 2 -ArgumentType @(
-        New-LoomArgumentType -Type ([int])
+    $stringOutput = New-LoomOutputType -Type ([string])
+
+    Add-LoomAction @Parameters -Name 'random' -OutputType $stringOutput -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([int]), ([decimal])
     ) -ScriptBlock {
         # default length is 8
         $minLength = 8
@@ -34,12 +33,12 @@ function Register-LoomActionStringFunction {
 
         # 2 args means we have arg=min and arg=max supplied, and 1 arg means we only have arg=min/max supplied
         if ($Loom.Arguments.Count -eq 2) {
-            $minLength = $Loom.Arguments[0]
-            $maxLength = $Loom.Arguments[1]
+            $minLength = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
+            $maxLength = ConvertTo-LoomCount -Value $Loom.Arguments[1] -ActionName $Loom.Action
         }
         elseif ($Loom.Arguments.Count -eq 1) {
-            $minLength = $Loom.Arguments[0]
-            $maxLength = $Loom.Arguments[0]
+            $minLength = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
+            $maxLength = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
         }
 
         if ($minLength -lt 0) {
@@ -64,11 +63,11 @@ function Register-LoomActionStringFunction {
         return [string]::new($letters)
     }
 
-    Register-LoomAction @Parameters -Name 'newline' -MaxArguments 1 -ArgumentType @(
-        New-LoomArgumentType -Type ([int]) -Default 1
+    Add-LoomAction @Parameters -Name 'newline' -OutputType $stringOutput -MaxArguments 1 -ArgumentType @(
+        New-LoomArgumentType -Type ([int]), ([decimal]) -Default 1
     ) -ScriptBlock {
         # one line break by default, or a number of them
-        $count = $Loom.Arguments[0]
+        $count = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
         if ($count -lt 0) {
             throw "The 'string:newline' action argument must be zero or more."
         }
@@ -88,7 +87,13 @@ function Register-LoomActionStringFilter {
     )
 
     $Parameters.Type = 'Filter'
-    $Parameters.ValueType = (New-LoomArgumentType -Type ([string]))
+    $Parameters.ValueType = (New-LoomValueType -Type ([string]))
+
+    $stringOutput = New-LoomOutputType -Type ([string])
+    $intOutput = New-LoomOutputType -Type ([int])
+    $boolOutput = New-LoomOutputType -Type ([bool])
+    $nullableStringOutput = New-LoomOutputType -Type ([string]) -AllowNull
+    $arrayOutput = New-LoomOutputType -Type ([array])
 
     $stringArgument = @{
         MinArguments = 1
@@ -96,65 +101,79 @@ function Register-LoomActionStringFilter {
         ArgumentType = (New-LoomArgumentType -Type ([string]))
     }
 
-    $intArgument = @{
+    $countArgument = @{
         MinArguments = 1
         MaxArguments = 1
-        ArgumentType = (New-LoomArgumentType -Type ([int]))
+        ArgumentType = (New-LoomArgumentType -Type ([int]), ([decimal]))
     }
 
-    Register-LoomAction @Parameters -Name 'upper' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'upper' -OutputType $stringOutput -ScriptBlock {
         return $Loom.Value.ToUpperInvariant()
     }
 
-    Register-LoomAction @Parameters -Name 'lower' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'lower' -OutputType $stringOutput -ScriptBlock {
         return $Loom.Value.ToLowerInvariant()
     }
 
-    Register-LoomAction @Parameters -Name 'length' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'length' -OutputType $intOutput -ScriptBlock {
         return $Loom.Value.Length
     }
 
-    Register-LoomAction @Parameters -Name 'trim' -ScriptBlock {
+    Add-LoomAction @Parameters -Name 'trim' -OutputType $stringOutput -ScriptBlock {
         return $Loom.Value.Trim()
     }
 
-    Register-LoomAction @Parameters @stringArgument -Name 'contains' -ScriptBlock {
+    Add-LoomAction @Parameters @stringArgument -Name 'contains' -OutputType $boolOutput -ScriptBlock {
+        # ignores case, as eq does
+        return ($Loom.Value.IndexOf($Loom.Arguments[0], [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+    }
+
+    Add-LoomAction @Parameters @stringArgument -Name 'ccontains' -OutputType $boolOutput -ScriptBlock {
         return $Loom.Value.Contains($Loom.Arguments[0])
     }
 
-    Register-LoomAction @Parameters @stringArgument -Name 'matches' -ScriptBlock {
+    Add-LoomAction @Parameters @stringArgument -Name 'matches' -OutputType $boolOutput -ScriptBlock {
         return Test-LoomRegexMatch -Value $Loom.Value -Pattern $Loom.Arguments[0] -Context $Loom.Context -ActionName 'string:matches'
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'get' -ScriptBlock {
-        $index = $Loom.Arguments[0]
+    Add-LoomAction @Parameters -Name 'get' -OutputType $nullableStringOutput -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+        New-LoomArgumentType -Type ([int]), ([decimal])
+        New-LoomArgumentType -Type ([string]) -Lazy -AllowNull
+    ) -ScriptBlock {
+        $index = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
         if (($index -ge $Loom.Value.Length) -or ($index -lt - $Loom.Value.Length)) {
-            return $null
+            # the default, or null without one
+            return Invoke-LoomArgument -Loom $Loom -Index 1
         }
 
         # return the character as a one-character string, rather than a [char]
         return [string]$Loom.Value[$index]
     }
 
-    Register-LoomAction @Parameters -Name 'split' -MaxArguments 1 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'split' -OutputType $arrayOutput -MaxArguments 1 -ArgumentType @(
         New-LoomArgumentType -Type ([string]) -Default ' '
     ) -ScriptBlock {
-        return , $Loom.Value.Split($Loom.Arguments[0])
+        # on the whole separator - Windows PowerShell 5.1 splits on each of its characters if it's passed as it is
+        return , $Loom.Value.Split([string[]]@($Loom.Arguments[0]), [System.StringSplitOptions]::None)
     }
 
-    Register-LoomAction @Parameters -Name 'isempty' -ScriptBlock {
+    # null counts as empty
+    $emptyParameters = $Parameters.Clone()
+    $emptyParameters.ValueType = New-LoomValueType -Type ([string]) -AllowNull
+
+    Add-LoomAction @emptyParameters -Name 'isempty' -OutputType $boolOutput -ScriptBlock {
         return [string]::IsNullOrEmpty($Loom.Value)
     }
 
-    Register-LoomAction @Parameters @stringArgument -Name 'append' -ScriptBlock {
+    Add-LoomAction @Parameters @stringArgument -Name 'append' -OutputType $stringOutput -ScriptBlock {
         return "$($Loom.Value)$($Loom.Arguments[0])"
     }
 
-    Register-LoomAction @Parameters @stringArgument -Name 'prepend' -ScriptBlock {
+    Add-LoomAction @Parameters @stringArgument -Name 'prepend' -OutputType $stringOutput -ScriptBlock {
         return "$($Loom.Arguments[0])$($Loom.Value)"
     }
 
-    Register-LoomAction @Parameters -Name 'wrap' -MinArguments 1 -MaxArguments 2 -ArgumentType @(
+    Add-LoomAction @Parameters -Name 'wrap' -OutputType $stringOutput -MinArguments 1 -MaxArguments 2 -ArgumentType @(
         New-LoomArgumentType -Type ([string])
     ) -ScriptBlock {
         # if 2 args, we have a left and right wrapper supplied, and if 1 arg, we use the same wrapper for both sides
@@ -168,8 +187,8 @@ function Register-LoomActionStringFilter {
         return "$($left)$($Loom.Value)$($right)"
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'repeat' -ScriptBlock {
-        $times = $Loom.Arguments[0]
+    Add-LoomAction @Parameters @countArgument -Name 'repeat' -OutputType $stringOutput -ScriptBlock {
+        $times = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
         if ($times -lt 0) {
             throw "The 'string:repeat' action argument must be zero or more."
         }
@@ -178,18 +197,17 @@ function Register-LoomActionStringFilter {
         return ($Loom.Value * $times)
     }
 
-    Register-LoomAction @Parameters @intArgument -Name 'indent' -ScriptBlock {
-        $spaces = $Loom.Arguments[0]
+    Add-LoomAction @Parameters @countArgument -Name 'indent' -OutputType $stringOutput -ScriptBlock {
+        $spaces = ConvertTo-LoomCount -Value $Loom.Arguments[0] -ActionName $Loom.Action
         if ($spaces -lt 0) {
             throw "The 'string:indent' action argument must be zero or more."
         }
 
         # every line gets the indent, so check the final length before building anything
-        $lines = $Loom.Value -split "`n"
+        $lines = $Loom.Value.Split("`n")
         Assert-LoomSizeLimit -Size ($Loom.Value.Length + ([double]$spaces * $lines.Count)) -Context $Loom.Context -Kind String -ActionName 'string:indent'
 
-        $indent = ' ' * $spaces
-        $value = $lines | ForEach-Object { "$($indent)$($_)" }
-        return ConvertTo-LoomString -Value $value
+        # indent the start of each line, leaving the line endings as they are - but not the end of a final line break
+        return ($Loom.Value -replace '(?m)^(?!\z)', (' ' * $spaces))
     }
 }

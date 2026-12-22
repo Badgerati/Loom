@@ -1,14 +1,15 @@
 # is
 
-Checks a value's type, returning `True` or `False`.
+Checks a value's type, returning `true` or `false`.
 
 ## Actions
 
 | Action | True for |
 |---|---|
 | `is:string` | Strings |
-| `is:int` | Whole numbers |
-| `is:double` | Decimals |
+| `is:int` | Whole numbers that are an `[int]` |
+| `is:long` | Whole numbers that are a `[long]` |
+| `is:decimal` | Decimals: a `[decimal]` or `[double]` |
 | `is:bool` | Booleans |
 | `is:array` | Arrays and lists, but not strings or dictionaries |
 | `is:dict` | Hashtables and other dictionaries |
